@@ -726,7 +726,7 @@ function alerts(md){
 
 /* ---------- rendu ---------- */
 const main=document.getElementById("main");
-function syncNav(){const more=["fixes","comptes","historique","import","credits","reglages"].includes(S.view);
+function syncNav(){const more=["fixes","comptes","historique","import","banques","credits","reglages"].includes(S.view);
   document.querySelectorAll(".bnav button").forEach(b=>b.setAttribute("aria-current",(b.dataset.b===S.view||(b.dataset.b==="more"&&more))?"page":"false"));
   document.getElementById("sheet").hidden=!S.more;document.querySelectorAll(".sheet button").forEach(b=>b.setAttribute("aria-current",b.dataset.b===S.view?"page":"false"))}
 document.addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.dk){S.openDet=S.openDet||new Set();d.open?S.openDet.add(d.dataset.dk):S.openDet.delete(d.dataset.dk);return}if(d.dataset&&d.dataset.og){S.openGoal=d.open?d.dataset.og:(S.openGoal===d.dataset.og?null:S.openGoal);return}if(d.classList&&d.classList.contains("rowctl")){if(d.open)S.openCtl=d.dataset.ctl;else if(S.openCtl===d.dataset.ctl)S.openCtl=null}},true);
@@ -737,7 +737,7 @@ function render(){
   syncNav();
   document.getElementById("monthLbl").textContent=mLabel(S.month);
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===S.view));
-  const f={apercu:vApercu,plan:vPlan,analyse:vAnalyse,prev:vPrev,import:vImport,fixes:vFixes,depenses:vDepenses,comptes:vComptes,historique:vHisto,credits:vCredits,reglages:vReglages}[S.view]||vApercu;
+  const f={apercu:vApercu,plan:vPlan,analyse:vAnalyse,prev:vPrev,import:vImport,banques:vBanques,fixes:vFixes,depenses:vDepenses,comptes:vComptes,historique:vHisto,credits:vCredits,reglages:vReglages}[S.view]||vApercu;
   main.innerHTML=`<section class="view">${firstRun()}${f()}</section>`;
   if(S.view==="historique")drawChart();
   if(S.view==="analyse")updGoalMax();
@@ -891,8 +891,12 @@ function vComptes(){
   </div>`).join("")}</div>`:""}).join("")||`<div class="empty">Tes comptes apparaîtront ici.</div>`}
   <div class="card"><div class="head"><div><h2>Relevés de compte et de carte</h2><p class="small muted" style="margin:4px 0 0">Importe tes PDF pour mettre à jour les soldes et les dépenses.</p></div><button class="btn primary" data-go="import">Importer des relevés</button></div></div>`;
 }
+// banques reliées en direct : écran à part (Plus › Banques en direct)
+function vBanques(){
+  if(!bankOn())return `<div class="empty">La connexion bancaire n'est pas disponible ici.</div>`;
+  return `${vBank()}${S.importDone?importDone():""}${S.import?importPreview():""}`}
 function vImport(){
-  return `${vBank()}
+  return `${bankOn()?`<div class="card"><div class="head"><div><h2>Banques en direct</h2><p class="small muted" style="margin:4px 0 0">Tes banques reliées se synchronisent toutes seules : plus besoin de relevés pour elles.</p></div><button class="btn" data-go="banques">Ouvrir ›</button></div></div>`:""}
   <div class="card"><h2>Importer des relevés</h2>
     <p class="small muted" style="margin:6px 0 12px">Choisis un ou plusieurs relevés PDF tels que ta banque les envoie (Boursorama, relevé de carte BoursoBank, Crédit Agricole) ou un export CSV. Tout se fait seul : le compte est reconnu, le solde vérifié, chaque achat classé (en reprenant tes corrections passées), et ce qui est déjà compté est laissé de côté : opérations déjà importées, charges fixes du prévisionnel, virements entre vos comptes, échéances de paiement en plusieurs fois.</p>
     <form class="form" id="impForm">
@@ -1425,7 +1429,7 @@ const BANK_RET=()=>location.origin+location.pathname;
 const bkName=l=>`${esc(l.aspsp_name)}${l.label?` · ${esc(l.label)}`:""}${l.iban_tail?` <span class="muted">··${esc(l.iban_tail)}</span>`:""}`;
 const bkDays=l=>l.valid_until?Math.floor((new Date(l.valid_until)-Date.now())/864e5):null;
 async function bankCall(action,body){if(!bankOn())throw new Error("Connexion bancaire indisponible.");return await S.auth.bank(action,body)}
-async function bankLoad(auto=true){if(!bankOn())return;try{const r=await bankCall("list");S.bank.links=r.links||[];S.bank.loaded=true;S.bank.off="";render();if(auto)setTimeout(bankAuto,400)}catch(e){S.bank.loaded=true;S.bank.off=e.message||String(e);if(S.view==="import")render()}}
+async function bankLoad(auto=true){if(!bankOn())return;try{const r=await bankCall("list");S.bank.links=r.links||[];S.bank.loaded=true;S.bank.off="";render();if(auto)setTimeout(bankAuto,400)}catch(e){S.bank.loaded=true;S.bank.off=e.message||String(e);if(S.view==="banques")render()}}
 // compte de l'appli correspondant : même numéro de compte, sinon un seul compte qui porte le nom de la banque
 function bankGuess(l){const used=new Set(S.bank.links.map(x=>x.account_id).filter(Boolean));
   if(l.acct_no){const a=S.accounts.find(a=>(a.numbers||[]).includes(l.acct_no));if(a)return a.id}
@@ -1435,7 +1439,7 @@ document.addEventListener("visibilitychange",async()=>{if(document.visibilitySta
   if(await bankPickup())return;if(S.bank.loaded)bankLoad()});
 function bankAlerts(){if(!S.bank.links.length)return[];const out=[];const by={};
   for(const l of S.bank.links.filter(l=>l.account_id&&l.account_id!=="-")){const d=bkDays(l);if(d!=null&&d<=14)by[l.aspsp_name]=Math.min(by[l.aspsp_name]??99,d)}
-  for(const[n,d]of Object.entries(by))out.push([d<0?"bad":"warn",`<b>Accord ${esc(n)} ${d<0?"expiré":`à renouveler d'ici ${d} jour${d>1?"s":""}`}</b> : sans lui, la synchronisation s'arrête. <button class="btn small" data-go="import" style="margin-left:4px">Renouveler</button>`]);
+  for(const[n,d]of Object.entries(by))out.push([d<0?"bad":"warn",`<b>Accord ${esc(n)} ${d<0?"expiré":`à renouveler d'ici ${d} jour${d>1?"s":""}`}</b> : sans lui, la synchronisation s'arrête. <button class="btn small" data-go="banques" style="margin-left:4px">Renouveler</button>`]);
   return out}
 /* ---------- PayPal : paiements en 4 fois retrouvés dans le compte PayPal, ajoutés au Prévisionnel ---------- */
 const isPP=l=>/paypal/i.test(l&&l.aspsp_name||"");
@@ -1524,7 +1528,7 @@ async function bankPickup(){const pend=bankPend();if(!pend||!S.auth.bankTake||S.
   await bankFinish(pend,r.code,r.code?null:(r.error||"refusé"));return true}
 async function bankFinish(pend,code,error){
   localStorage.removeItem("bf.bankPending");
-  S.view="import";S.bank.pick=false;S.bank.err="";S.bank.msg="";
+  S.view="banques";S.bank.pick=false;S.bank.err="";S.bank.msg="";
   const name=pend?pend.bank:"";
   if(error||!code){S.bank.err=`Liaison${name?" avec "+name:""} annulée${error&&!/^(access_denied|refusé)$/i.test(error)?` : ${error}`:"."}`;render();return}
   S.bank.busy=`Finalisation de la liaison${name?" avec "+name:""}…`;render();
