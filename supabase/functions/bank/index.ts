@@ -176,6 +176,15 @@ export async function handle(req: Request, env: Env, fetchFn: typeof fetch = fet
         tx.push(...(d.transactions || []));
         ck = d.continuation_key || "";
       } while (ck && ++pages < 30);
+      // certaines banques ne donnent les opérations en attente que si on les demande
+      if (!tx.some(t => t.status && t.status !== "BOOK")) {
+        try {
+          const d = await eb(`/accounts/${uid}/transactions?date_from=${from}&transaction_status=PDNG`, {}, true);
+          const key = (t: any) => t.entry_reference || [t.booking_date || t.transaction_date, t.transaction_amount?.amount, JSON.stringify(t.remittance_information)].join("|");
+          const have = new Set(tx.map(key));
+          for (const t of d.transactions || []) if (t.status !== "BOOK" && !have.has(key(t))) tx.push({ ...t, status: t.status || "PDNG" });
+        } catch (_) { /* facultatif */ }
+      }
       let balance: { v: number; date: string } | null = null;
       try {
         const b = await eb(`/accounts/${uid}/balances`, {}, true);
@@ -183,15 +192,21 @@ export async function handle(req: Request, env: Env, fetchFn: typeof fetch = fet
         const pick = ["CLBD", "ITBD", "ITAV", "CLAV", "XPCD", "OTHR"].map(t => list.find(x => x.balance_type === t)).find(Boolean) || list[0];
         if (pick) balance = { v: +pick.balance_amount.amount, date: (pick.reference_date || new Date().toISOString()).slice(0, 10) };
       } catch (_) { /* le solde est facultatif */ }
-      const ops = tx.filter(t => (t.status || "BOOK") === "BOOK").map(t => {
+      const conv = (t: any, pend: boolean) => {
         const amt = Math.abs(+t.transaction_amount?.amount || 0) * (t.credit_debit_indicator === "DBIT" ? -1 : 1);
         const rem = (Array.isArray(t.remittance_information) ? t.remittance_information : [t.remittance_information]).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
         const who = (t.credit_debit_indicator === "DBIT" ? t.creditor?.name : t.debtor?.name) || "";
         const label = rem || who || t.bank_transaction_code?.description || "Opération";
-        return { date: String(t.booking_date || t.value_date || t.transaction_date || "").slice(0, 10), label, extra: who && !rem.includes(who) ? who : "", amount: Math.round(amt * 100) / 100, currency: t.transaction_amount?.currency || "EUR", ref: t.entry_reference || null };
-      }).filter(o => /^\d{4}-\d\d-\d\d$/.test(o.date) && o.amount && o.currency === "EUR");
+        // une opération en attente (achat carte à débit différé…) n'a pas encore de date de comptabilisation : on garde celle de l'achat
+        const date = pend ? (t.transaction_date || t.value_date || t.booking_date) : (t.booking_date || t.value_date || t.transaction_date);
+        return { date: String(date || "").slice(0, 10), label, extra: who && !rem.includes(who) ? who : "", amount: Math.round(amt * 100) / 100, currency: t.transaction_amount?.currency || "EUR", ref: t.entry_reference || null };
+      };
+      const ok = (o: any) => /^\d{4}-\d\d-\d\d$/.test(o.date) && o.amount && o.currency === "EUR";
+      const ops = tx.filter(t => (t.status || "BOOK") === "BOOK").map(t => conv(t, false)).filter(ok);
+      // en attente (carte à débit différé) : envoyées à part, l'appli ne les enregistre pas comme dépenses
+      const pending = tx.filter(t => t.status && t.status !== "BOOK" && t.status !== "CNCL" && t.status !== "RJCT").map(t => conv(t, true)).filter(ok);
       await db(`/rest/v1/bank_links?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ last_sync: new Date().toISOString() }) });
-      return json({ ops, balance, from });
+      return json({ ops, pending, balance, from });
     }
 
     if (a === "remove") {

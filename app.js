@@ -386,7 +386,7 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
 // total d'un mois de carte, et qui doit quoi : à moi, commun (partagé), à l'autre (elle/il me rembourse)
 function splitBox(l,k,st,sq){if(!l.length)return "";const A=e=>+e.amount||0,me=S.me||"quentin",ot=OTHER(),T=l.reduce((t,e)=>t+A(e),0);
   const g={moi:l.filter(e=>e.payer!=="commun"&&e.payer!==ot),commun:l.filter(e=>e.payer==="commun"),autre:l.filter(e=>e.payer===ot)},S_=x=>x.reduce((t,e)=>t+A(e),0);
-  const shO=me==="quentin"?1-sq:sq,owe=S_(g.autre)+S_(g.commun)*shO,on=PAYERS[ot]||"l'autre",line=(t,x,c)=>x.length?`<details class="pdet"><summary class="catbar"><span>${t}</span><span class="amt small">${eur(S_(x))}${c?` <span class="muted">${c}</span>`:""}</span></summary><div class="rows small" style="margin:6px 0">${x.sort((p,q)=>p.date<q.date?-1:1).map(e=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">${esc(e.cat||"")}</span></span><span class="amt">${eur(A(e))}</span></div>`).join("")}</div></details>`:"";
+  const shO=me==="quentin"?1-sq:sq,owe=S_(g.autre)+S_(g.commun)*shO,on=PAYERS[ot]||"l'autre",line=(t,x,c)=>x.length?`<details class="pdet"><summary class="catbar"><span>${t}</span><span class="amt small">${eur(S_(x))}${c?` <span class="muted">${c}</span>`:""}</span></summary><div class="rows small" style="margin:6px 0">${x.sort((p,q)=>p.date<q.date?-1:1).map(e=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.nodetail?esc(e.label):`${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">${esc(e.cat||"")}${e.pending?" · en attente":""}</span>`}</span><span class="amt">${eur(A(e))}</span></div>`).join("")}</div></details>`:"";
   return `<div class="card" style="margin:0 0 10px;padding:12px 14px;box-shadow:none"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Achats de ${MN[+k.slice(5)-1].toLowerCase()}</b><span class="small muted">${st}${k===CUR?"":`, en ${MN[+shiftM(k,1).slice(5)-1].toLowerCase()}`}</span></div>
     <div style="font-size:26px;font-weight:700;margin:4px 0" class="amt">${eur(T)}</div>
     ${line("À toi",g.moi)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${line(`Pour ${on}`,g.autre)}
@@ -394,7 +394,7 @@ function splitBox(l,k,st,sq){if(!l.length)return "";const A=e=>+e.amount||0,me=S
 // analyse des achats faits avec une carte à débit différé (Ultim…) : où part l'argent qui sera prélevé le mois prochain
 function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me));if(!cards.length)return "";
   const last3=[1,2,3].map(i=>shiftM(CUR,-i)),nm=MN[+CUR.slice(5)-1].toLowerCase(),nx=MN[+shiftM(CUR,1).slice(5)-1].toLowerCase(),sq=S.settings.splitQ??.5;
-  return cards.map(a=>{const all=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&(!PRIV()||e.payer!==OTHER()||ownerOf(a)===S.me));
+  return cards.map(a=>{const all=cardOps(a);
     const inM=k=>all.filter(e=>e.date.slice(0,7)===k),A=e=>+e.amount||0,sum=l=>l.reduce((t,e)=>t+A(e),0);
     const cur=inM(CUR),past=last3.map(inM).filter(l=>l.length),avg=past.length?past.reduce((t,l)=>t+sum(l),0)/past.length:0;
     if(!cur.length&&!past.length)return "";
@@ -402,7 +402,7 @@ function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||own
     const byCat=l=>l.reduce((m,e)=>{const c=e.cat||"Autres";m[c]=(m[c]||0)+A(e);return m},{});
     const pc={};past.forEach(l=>Object.entries(byCat(l)).forEach(([c,v])=>pc[c]=(pc[c]||0)+v/past.length));
     const cc=byCat(cur),cats=[...new Set([...Object.keys(pc),...Object.keys(cc)])].map(c=>[c,pc[c]||0,cc[c]||0]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]),top=cats[0]?Math.max(cats[0][1],...cats.map(x=>x[2])):1;
-    const hist=[...past.flat(),...cur],mer={};hist.forEach(e=>{const m=(merchant(e.label)||"?").replace(/^carte\s+/i,"");(mer[m]=mer[m]||{n:0,v:0}).n++;mer[m].v+=A(e)});
+    const hist=[...past.flat(),...cur],mer={};hist.filter(e=>!e.nodetail).forEach(e=>{const m=(merchant(e.label)||"?").replace(/^carte\s+/i,"");(mer[m]=mer[m]||{n:0,v:0}).n++;mer[m].v+=A(e)});
     const tops=Object.entries(mer).sort((x,y)=>y[1].v-x[1].v).slice(0,5),nb=Math.max(1,past.length+(cur.length?1:0));
     const small=hist.filter(e=>A(e)<=15),smallM=sum(small)/nb;
     const who={moi:0,commun:0,autre:0};past.flat().forEach(e=>{who[e.payer==="commun"?"commun":e.payer===OTHER()?"autre":"moi"]+=A(e)/(past.length||1)});
@@ -773,7 +773,7 @@ function dues(k,W,opt={}){
 }
 // prélèvement d'une carte à débit différé au mois k : les achats du mois d'avant (réels, ou estimés s'il n'est pas fini)
 function cardDebit(a,k){const pk=shiftM(k,-1);if(a.deferredUntil&&pk>=a.deferredUntil)return{v:0,est:false,c:0};
-  const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)),bc=budgetCats(k),A=e=>+e.amount||0;
+  const L=cardOps(a),bc=budgetCats(k),A=e=>+e.amount||0;
   const of=m=>L.filter(e=>e.date.slice(0,7)===m),sum=l=>l.reduce((t,e)=>t+A(e),0),cs=l=>l.filter(e=>bc.has(e.cat)).reduce((t,e)=>t+A(e),0);
   const past=[1,2,3].map(i=>of(shiftM(CUR,-i))).filter(l=>l.length),avg=past.length?past.reduce((t,l)=>t+sum(l),0)/past.length:0,avgC=past.length?past.reduce((t,l)=>t+cs(l),0)/past.length:0;
   if(pk<CUR){const l=of(pk);return{v:sum(l),est:false,c:cs(l)}}
@@ -1057,11 +1057,27 @@ const ownerOf=a=>a.owner||(a.kind==="joint"?"commun":"quentin");
 function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</span>`:b==="Boursorama"?`<span class="bank bo">BO</span>`:`<span class="bank re">R</span>`}
 // solde prévu en fin de mois civil : solde connu ce mois-ci moins les prélèvements encore à passer (plan de virements)
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
+// carte à débit différé : la banque ne donne souvent les achats qu'une fois prélevés.
+// On garde les achats en attente (encours) et le montant de chaque prélèvement de la carte (debits), sur la fiche du compte.
+async function keepCardInfo(a,ops,pending){const deb={...(a.debits||{})};
+  for(const o of ops)if(o.amount<0&&DEBIT_RE.test(norm(o.label||"")))deb[o.date.slice(0,7)]=Math.round(-o.amount*100)/100;
+  const enc=Array.isArray(pending)?pending.filter(o=>o.amount<0).map(o=>({date:o.date,label:o.label,amount:Math.round(-o.amount*100)/100})):null;
+  const up={debits:deb};if(enc)Object.assign(up,{encours:enc,encoursAt:new Date().toISOString()});
+  try{await S.db.doc("accounts/"+a.id).update(up)}catch(_){}}
+// tous les achats d'une carte différée : ceux enregistrés, les achats en attente pas encore enregistrés, et ce qui manque au relevé
+function cardOps(a){const A=e=>+e.amount||0;
+  const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&!DEBIT_RE.test(norm(e.label||"")));
+  const near=(e,o)=>Math.abs(A(e)-o.amount)<0.01&&Math.abs(new Date(e.date)-new Date(o.date))<=8*864e5;
+  const used=new Set(),enc=(a.encours||[]).filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,pending:true}});
+  const all=L.concat(enc);
+  for(const[dm,D]of Object.entries(a.debits||{})){const pm=shiftM(dm,-1),got=all.filter(e=>e.date.slice(0,7)===pm).reduce((t,e)=>t+A(e),0);
+    if(D-got>=5)all.push({id:"gap"+pm,date:pm+"-28",month:pm,label:"Achats sans détail (d'après le prélèvement de la carte)",amount:Math.round((D-got)*100)/100,cat:"Sans détail",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,nodetail:true})}
+  return all}
 // carte à débit différé : achats déjà faits mais pas encore prélevés (le solde de la banque ne les compte pas)
-const DEBIT_RE=/relev\w* diff|debit diff|carte diff|releve carte|prlv carte|facture carte/;
+const DEBIT_RE=/relev\w* diff|debit diff|carte diff|cb diff|differe carte|releve carte|prlv carte|facture carte|debit mensuel carte/;
 function cardPending(a){if(!a.deferredCard)return{prev:0,cur:0,tot:0};const pk=shiftM(CUR,-1),A=e=>+e.amount||0;
-  const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned));
-  const debited=S.expenses.some(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===CUR&&DEBIT_RE.test(norm(e.label||"")))||(a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR&&a.debitedAt&&String(a.debitedAt).slice(0,7)===CUR);
+  const L=cardOps(a);
+  const debited=!!(a.debits&&a.debits[CUR])||S.expenses.some(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===CUR&&DEBIT_RE.test(norm(e.label||"")))||(a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR&&a.debitedAt&&String(a.debitedAt).slice(0,7)===CUR);
   const prev=debited||(a.deferredUntil&&pk>=a.deferredUntil)?0:L.filter(e=>e.date.slice(0,7)===pk).reduce((t,e)=>t+A(e),0),cur=L.filter(e=>e.date.slice(0,7)===CUR).reduce((t,e)=>t+A(e),0);
   return{prev,cur,tot:prev+cur}}
 const realBal=a=>a.balance==null?null:+a.balance-cardPending(a).tot;
@@ -1868,7 +1884,10 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
     const som=new Date(CUR+"-01T00:00:00");som.setDate(som.getDate()-5);
     const from=new Date(l.last_sync?Math.min(Date.now()-10*864e5,new Date(l.last_sync)-10*864e5,som.getTime()):Date.now()-90*864e5).toISOString().slice(0,10);
     try{const r=await bankCall("sync",{id:l.id,from});const acc=S.accounts.find(a=>a.id===l.account_id);
-      const ops=r.ops||[];const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
+      const ops=r.ops||[];if(acc&&acc.deferredCard){let old=[];
+        // première fois : on remonte 4 mois pour retrouver les prélèvements de la carte (moyenne, mois sans détail)
+        if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-125*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
+        await keepCardInfo(acc,old.concat(ops),r.pending)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
       groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
         bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
       l.last_sync=new Date().toISOString()}
