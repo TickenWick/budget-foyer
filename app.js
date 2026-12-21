@@ -380,6 +380,37 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
       <div><b>${++n}. Les prélèvements regroupés juste après la paie.</b> Demande aux organismes (loyer, assurances, crédits) de prélever entre le 1er et le 10 : l'argent est là quand ils passent.</div>
       ${save>0?`<div><b>${++n}. Épargne automatique.</b> Ces derniers mois, il te restait en moyenne ${eur(avgLeft,0)} à la fin du mois. Mets-en ${eur(save,0)} de côté par virement permanent dès la paie, et pas « ce qui reste » à la fin.</div>`:`<div><b>${++n}. Épargne.</b> Une fois les découverts finis, mets de côté dès la paie, même 50 €, par virement permanent : c'est ce qui marche le mieux.</div>`}
     </div></div>`}
+// analyse des achats faits avec une carte à débit différé (Ultim…) : où part l'argent qui sera prélevé le mois prochain
+function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me));if(!cards.length)return "";
+  const last3=[1,2,3].map(i=>shiftM(CUR,-i)),nm=MN[+CUR.slice(5)-1].toLowerCase(),nx=MN[+shiftM(CUR,1).slice(5)-1].toLowerCase(),sq=S.settings.splitQ??.5;
+  return cards.map(a=>{const all=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&(!PRIV()||e.payer!==OTHER()||ownerOf(a)===S.me));
+    const inM=k=>all.filter(e=>e.date.slice(0,7)===k),A=e=>+e.amount||0,sum=l=>l.reduce((t,e)=>t+A(e),0);
+    const cur=inM(CUR),past=last3.map(inM).filter(l=>l.length),avg=past.length?past.reduce((t,l)=>t+sum(l),0)/past.length:0;
+    if(!cur.length&&!past.length)return "";
+    const day=Math.min(now.getDate(),30),proj=day<28&&cur.length?sum(cur)/day*30:sum(cur);
+    const byCat=l=>l.reduce((m,e)=>{const c=e.cat||"Autres";m[c]=(m[c]||0)+A(e);return m},{});
+    const pc={};past.forEach(l=>Object.entries(byCat(l)).forEach(([c,v])=>pc[c]=(pc[c]||0)+v/past.length));
+    const cc=byCat(cur),cats=[...new Set([...Object.keys(pc),...Object.keys(cc)])].map(c=>[c,pc[c]||0,cc[c]||0]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]),top=cats[0]?Math.max(cats[0][1],...cats.map(x=>x[2])):1;
+    const hist=[...past.flat(),...cur],mer={};hist.forEach(e=>{const m=(merchant(e.label)||"?").replace(/^carte\s+/i,"");(mer[m]=mer[m]||{n:0,v:0}).n++;mer[m].v+=A(e)});
+    const tops=Object.entries(mer).sort((x,y)=>y[1].v-x[1].v).slice(0,5),nb=Math.max(1,past.length+(cur.length?1:0));
+    const small=hist.filter(e=>A(e)<=15),smallM=sum(small)/nb;
+    const who={moi:0,commun:0,autre:0};past.flat().forEach(e=>{who[e.payer==="commun"?"commun":e.payer===OTHER()?"autre":"moi"]+=A(e)/(past.length||1)});
+    const over=cats.filter(([,p,c])=>p>=30&&c>p*1.15).slice(0,3);
+    const inst=hist.filter(e=>e.credit||BNPL_IMP.test(norm(e.label||""))),instM=sum(inst)/nb;
+    const tips=[];
+    if(over.length)tips.push(`En ${nm}, ${over.map(([c,p,x])=>`<b>${esc(c)}</b> ${eur(x,0)} (au lieu de ${eur(p,0)} d'habitude)`).join(", ")} : c'est déjà plus que la moyenne.`);
+    if(smallM>=40)tips.push(`Les petits achats de 15 € ou moins font environ <b>${eur(smallM,0)} par mois</b> (${Math.round(small.length/nb)} achats). C'est souvent là qu'on gagne le plus sans s'en rendre compte.`);
+    if(instM>=20)tips.push(`Environ <b>${eur(instM,0)} par mois</b> de paiements en plusieurs fois passent sur cette carte. Ils sont prélevés en différé, donc on les oublie facilement.`);
+    if(who.commun>=30||who.autre>=30)tips.push(`Sur cette carte, il y a en moyenne ${eur(who.moi,0)} d'achats à toi${who.commun>=1?`, ${eur(who.commun,0)} de communs (dont ta part, ${eur(who.commun*sq,0)})`:""}${who.autre>=1&&seeW(OTHER()==="juliette"?"j":"q")?`, ${eur(who.autre,0)} pour ${OTHER()==="juliette"?"Juliette":"Quentin"}`:""}. Le compte joint doit te rembourser les communs avant le prélèvement.`);
+    tips.push(`Tout ce que tu paies avec cette carte en ${nm} sort de ton compte en ${nx}. Avant un achat, demande-toi si tu le paierais avec ta carte immédiate.`);
+    return `<div class="card"><h2>Carte ${esc(a.name.replace(/^.*carte\s*/i,"").replace(/\s*\(.*\)/,""))} : tes achats</h2>
+    <p class="small muted" style="margin:6px 0 10px">Débit différé : les achats de ${nm} seront prélevés en ${nx}.</p>
+    <div class="kpis" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <div><div class="small muted">${MN[+CUR.slice(5)-1]} jusqu'ici</div><b class="amt">${eur(sum(cur),0)}</b>${proj>sum(cur)+5?`<div class="small muted">vers ${eur(proj,0)} fin du mois</div>`:""}</div>
+      <div><div class="small muted">Moyenne par mois</div><b class="amt">${eur(avg,0)}</b>${past.length?`<div class="small muted">sur ${past.length} mois</div>`:""}</div></div>
+    <div class="catbars">${cats.slice(0,7).map(([c,p,x])=>`<div class="catbar"><span>${esc(c)}</span><span class="amt small">${eur(x,0)} <span class="muted">· moy. ${eur(p,0)}</span></span><div class="bar"><i style="width:${Math.min(100,x/top*100)}%;background:${p>=30&&x>p*1.15?"var(--bad)":"var(--accent)"}"></i></div></div>`).join("")}</div>
+    ${tops.length?`<div class="small" style="margin-top:10px"><b>Où tu dépenses le plus</b> (${nb} mois) : ${tops.map(([m,o])=>`${esc(m)} ${eur(o.v,0)} (${o.n}×)`).join(", ")}.</div>`:""}
+    <div class="rows small" style="gap:8px;margin-top:10px">${tips.map(t=>`<div>• ${t}</div>`).join("")}</div></div>`}).join("")}
 function vDiffere(){const src=deferredSources();if(!src.length)return "";
   const me=S.me||"quentin",live=src.filter(x=>!x.until),mine=live.reduce((s,x)=>s+(me==="quentin"?x.q:x.j),0),theirs=live.reduce((s,x)=>s+(me==="quentin"?x.j:x.q),0);
   const tot=Math.ceil(mine/10)*10,tot2=Math.ceil(theirs/10)*10,who=PAYERS[OTHER()],
@@ -426,7 +457,7 @@ function vAnalyse(){
           `<span class="muted">${r.editable&&sk==="f"?`Objectif <input class="inl tgt" type="number" step="5" inputmode="decimal" data-tgt="${r.k}" value="${Math.round(r.tgt)}" aria-label="Objectif ${esc(r.t)}"> € par mois`:`Objectif ${eur(tS,0)} par mois`}</span>
           ${r.gain[sk]>0.5?`<span style="color:var(--good)"><b>+${eur(r.gain[sk],0)}</b> d'épargne</span>`:r.k==="courses"?`<span style="color:var(--good)">dans le budget</span>`:""}`}</div>
         <div class="cut-x"><details class="cutdet"><summary class="small"><span class="edit">voir le détail</span></summary>${detList(r,sk,sq,n)}</details></div></div>`}).join("")}</div>`};
-  return `${vZero()}${vDiffere()}
+  return `${vZero()}${vCarte()}${vDiffere()}
   <div class="head"><div class="small muted">${months.length?`Dépenses réelles sur ${n} mois de relevés : ${months.map(m=>mLabel(m).toLowerCase()).join(", ")}`:"Pas encore de mois complet importé"}</div>${seg}</div>
   <div class="kpis">
     <div class="kpi"><span class="label">Dépenses courantes</span><span class="v">${eur(courTot,0)}</span><span class="small muted">par mois, pour info (non déduit)</span></div>
