@@ -896,8 +896,7 @@ function vBanques(){
   if(!bankOn())return `<div class="empty">La connexion bancaire n'est pas disponible ici.</div>`;
   return `${vBank()}${S.importDone?importDone():""}${S.import?importPreview():""}`}
 function vImport(){
-  return `${bankOn()?`<div class="card"><div class="head"><div><h2>Banques en direct</h2><p class="small muted" style="margin:4px 0 0">Tes banques reliées se synchronisent toutes seules : plus besoin de relevés pour elles.</p></div><button class="btn" data-go="banques">Ouvrir ›</button></div></div>`:""}
-  <div class="card"><h2>Importer des relevés</h2>
+  return `<div class="card"><h2>Importer des relevés</h2>
     <p class="small muted" style="margin:6px 0 12px">Choisis un ou plusieurs relevés PDF tels que ta banque les envoie (Boursorama, relevé de carte BoursoBank, Crédit Agricole) ou un export CSV. Tout se fait seul : le compte est reconnu, le solde vérifié, chaque achat classé (en reprenant tes corrections passées), et ce qui est déjà compté est laissé de côté : opérations déjà importées, charges fixes du prévisionnel, virements entre vos comptes, échéances de paiement en plusieurs fois.</p>
     <form class="form" id="impForm">
       <label style="grid-column:1/-1">Relevés (PDF ou CSV)<input id="iFile" class="filein" type="file" multiple accept=".pdf,application/pdf,.csv,text/csv,.txt"></label>
