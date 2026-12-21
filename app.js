@@ -195,9 +195,9 @@ function vPlan(){
       <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${CATS.filter(c=>!["Logement","Internet & téléphone","Impôts & cotisations","Crédits & dettes","Épargne & projets","Assurances"].includes(c)).map(c=>`<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sc="${c}" ${sharedCats().includes(c)?"checked":""}> ${c}</label>`).join("")}</div></div></div>`;
 }
 /* ---------- analyse des dépenses réelles et épargne ---------- */
-const BNPL=/paypal|scalapay|klarna|shein|iphone|cofidis|oney|floa|alma|sofinco|cetelem/;
+const BNPL=/paypal|scalapay|klarna|shein|iphone|cofidis|oney|floa|alma|sofinco|cetelem|personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque/;
 const VIDEO=/canal|disney|m6|tf1|youtube|netflix|prime|paramount|\bmax\b|ocs|crunchy|adn/i;
-function merchant(l){let n=String(l||"").replace(/^(PRLV SEPA|PRLV|CARTE \d\d\/\d\d\/\d\d)\s+/i,"").replace(/[*#]/g," ").replace(/\b\d[\d\s-]*\b/g," ").replace(/\s+/g," ").trim();
+function merchant(l){let n=String(l||"").replace(/^(PRLV SEPA|PRLV|CARTE \d\d\/\d\d\/\d\d)\s+/i,"").replace(/^(SEPA|PRELEVEMENT|PRÉLÈVEMENT|ECHEANCE|ÉCHÉANCE)\s+/i,"").replace(/[*#]/g," ").replace(/\b\d[\d\s-]*\b/g," ").replace(/\s+/g," ").trim();
   const w=n.split(" ").slice(0,2).join(" ");return w.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase())||"Autre"}
 // v : "dois" = à réduire en priorité, "peux" = marge possible, "ess" = essentiel, à surveiller ; cut = objectif proposé (part du montant actuel)
 const POSTES=[
@@ -514,6 +514,8 @@ const amexFixed=new Set();
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
+  for(const e of (S.expRaw||[]).filter(e=>!e.credit&&!e.amex&&e.date&&!amexFixed.has(e.id)&&LENDERS.test(norm(e.label||""))&&!matchRecurring(e.label))){amexFixed.add(e.id);
+    try{await S.db.doc("expenses/"+e.id).update({credit:true,internal:true,planned:false,coveredBy:"Paiement en plusieurs fois",cat:"Crédits & dettes"})}catch(_){}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
   const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
   if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
@@ -530,13 +532,13 @@ async function autoEndCredits(){
     const nb=+((lb.match(/\b(\d+) ?x\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0));
     // date estimée de la dernière échéance : une par mois après la dernière vue
     const endD=nb?(()=>{const d=new Date(lastD);d.setMonth(d.getMonth()+Math.max(0,nb-l.length));return d.toISOString().slice(0,10)})():null;
-    const done=(nb&&l.length>=nb)||(endD&&endD<today)||days(lastD,last[l[0].account])>25||(!nb&&days(lastD,today)>45);
+    const done=(nb&&l.length>=nb)||(endD&&endD<today)||days(lastD,last[l[0].account])>(nb?25:40)||(!nb&&days(lastD,today)>45);
     if(done){for(const e of l){try{await S.db.doc("expenses/"+e.id).update({planned:true,coveredBy:"terminé"});n++}catch(_){}}}}
   if(n)toast(`Paiements en plusieurs fois terminés retirés de la liste`);
   ending=false;
 }
 // crédit ou paiement fractionné : catégorie Crédits, ou nom d'un organisme de paiement en plusieurs fois (une ligne PayPal 4x peut être rangée en Loisirs, Transport…)
-const CREDIT_NAME=/paypal|klarna|scalapay|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|\bpret\b|credit|plusieurs fois|\b\d+ ?x\b|shein|iphone/;
+const CREDIT_NAME=/paypal|klarna|scalapay|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|\bpret\b|credit|plusieurs fois|\b\d+ ?x\b|shein|iphone/;
 const isCredit=r=>!/frais|tenue de compte|decouvert/.test(norm(r.name))&&(r.cat==="Crédits & dettes"||CREDIT_NAME.test(norm(r.name)));
 const isCreditName=(name,label)=>{const r=S.recurring.find(x=>x.name===name);return r?isCredit(r):BNPL_IMP.test(norm(label||""))};
 function vCredits(){
@@ -764,6 +766,8 @@ function alerts(md){
   {const le=S.settings.lastExport,days=le?Math.floor((now-new Date(le))/864e5):null;
     if(S.accounts.length&&(days==null||days>31))out.push(["warn",`<b>Sauvegarde</b> : ${days==null?"aucune sauvegarde exportée pour l'instant":`dernière il y a ${days} jours`}. <button class="btn small" data-go="reglages" style="margin-left:4px">Exporter</button>`])}
   out.push(...bankAlerts());
+  {const since=shiftM(CUR,-1)+"-01",um={};(S.expRaw||[]).filter(e=>e.credit&&!e.planned&&e.date>=since&&(!PRIV()||e.payer===S.me||e.payer==="commun")).forEach(e=>{um[crKey(e)]=1});
+    const ks=Object.keys(um);if(ks.length&&(md.k===CUR||md.k===baseM()))out.push(["warn",`<b>Échéance${ks.length>1?"s":""} vue${ks.length>1?"s":""} mais pas prévue${ks.length>1?"s":""}</b> : ${ks.map(esc).join(", ")}. Ajoute-${ks.length>1?"les":"la"} avec le nombre de fois restant pour ${ks.length>1?"qu'elles comptent":"qu'elle compte"} dans le Plan. <button class="btn small" data-go="credits" style="margin-left:4px">Ajouter</button>`])}
   if(md.k===CUR||md.k===baseM()){const cs=S.recurring.map(r=>[r,chargeStatus(r)]).filter(([,c])=>c);
     const late=cs.filter(([,c])=>c.st==="late"),diff=cs.filter(([,c])=>c.st==="diff");
     if(late.length)out.push(["warn",`<b>Prélèvement${late.length>1?"s":""} pas encore vu${late.length>1?"s":""}</b> sur le compte : ${late.map(([r])=>`${esc(r.name)} (prévu le ${+r.day})`).join(", ")}. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
@@ -1018,7 +1022,7 @@ const RULES=[["Courses",/carrefour|leclerc|auchan|lidl|aldi|intermarch|super u|h
  ["Abonnements",/netflix|spotify|disney|canal|youtube|google|apple com|icloud|prime video|deezer|m6|tf1|openai|chatgpt|gemini|playstation|xbox/],
  ["Santé",/pharmac|docteur|medecin|mutuelle|dentist|opticien|ameli|laboratoire|kine/],
  ["Animaux",/zooplus|animalis|maxi zoo|croquette|veto|veterinaire/],
- ["Crédits & dettes",/paypal|oney|cetelem|sofinco|klarna|cofidis|floa|alma|scalapay|echeance pret|remboursement pret/],
+ ["Crédits & dettes",/paypal|oney|cetelem|sofinco|klarna|cofidis|floa|alma|scalapay|personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|echeance pret|remboursement pret/],
  ["Logement",/loyer|edf|engie|veolia|suez|eau du/],
  ["Internet & téléphone",/orange|sfr|bouygues|free mobile|freebox|sosh|red by/],
  ["Impôts & cotisations",/dgfip|impot|urssaf|tresor public/],
@@ -1080,7 +1084,8 @@ function interpret(rows){
 // catégories apprises : chaque commerçant reprend la catégorie de ses opérations déjà importées (une correction faite dans Dépenses prime)
 const mKey=l=>norm(merchant(String(l||"").replace(/^CARTE \d\d\/\d\d\/\d\d\s+/i,"").replace(/^(Prlv|Virement)\s+/i,"")));
 function learnedCats(){const m={},fixed={};S.expenses.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(e=>{const k=mKey(e.label);if(!k||!e.cat||e.internal)return;if(e.catFixed)fixed[k]=e.cat;else m[k]=e.cat});return{...m,...fixed}}
-const BNPL_IMP=/paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b4x\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
+const LENDERS=/personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque/;
+const BNPL_IMP=/personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b4x\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
 const isAmex=n=>/\bamex\b|american express/.test(n);
 function classify(acc,date,label,extra,amount){
   const full=label+" "+(extra||""), n=norm(full);
