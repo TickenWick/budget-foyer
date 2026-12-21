@@ -335,6 +335,11 @@ function goalCard(A,sk){
 }
 /* ---------- sortie du débit différé ---------- */
 // cartes encore en différé : achats moyens par mois (ce qui sera payé deux fois le mois de la bascule)
+const amexM=k=>(S.mine&&S.mine[k])||S.settings[k]||null;
+const amexKnown=()=>S.expenses.some(e=>e.amex)||!!amexM("amexFreeUntil");
+// l'Amex devient payante : rappel dès le mois d'avant, jusqu'à ce qu'elle soit annulée
+function amexAlert(){const f=amexM("amexFreeUntil");if(!f||amexM("amexCancelled")||CUR<shiftM(f,-1))return "";const late=CUR>f;
+  return `<div class="alert" style="--ac:var(--${late?"bad":"warn"})"><span><b>American Express</b> : ${late?`la carte est payante depuis ${mLabel(shiftM(f,1)).toLowerCase()}`:`gratuite jusqu'en ${mLabel(f).toLowerCase()}, la cotisation arrive ensuite`}. Pense à l'annuler (appli Amex ou service client), après le dernier prélèvement. <button class="btn small" data-amexcancel="1" style="margin-left:4px">C'est annulée</button></span></div>`}
 function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i)),sq=S.settings.splitQ??.5,bc=budgetCats(CUR);
   // moyenne mensuelle (mois avec des achats) : total, courses, communes, part de chacun
   const avg=list=>{const ms=last3.map(k=>list.filter(e=>e.month===k)).filter(l=>l.length),n=ms.length||1,sum=f=>ms.reduce((s,l)=>s+l.reduce((t,e)=>t+f(e),0),0)/n,A=e=>+e.amount||0;
@@ -821,6 +826,7 @@ function vApercu(){
   </div>
   <div class="card"><div class="head"><h2>Analyse</h2>${al.length?`<span class="pill ${al.some(a=>a[0]==="bad")?"bad":"warn"}">${al.length} point${al.length>1?"s":""} d'attention</span>`:`<span class="pill good">Rien à signaler</span>`}</div>
     <div class="alerts" style="margin-top:12px">
+      ${S.month===CUR?amexAlert():""}
       ${al.map(([t,h,c])=>c?detAlert("bud:"+c,t,h,opRows(expOps(md.exp.filter(e=>!e.internal&&e.cat===c)))):`<div class="alert" style="--ac:var(--${t})"><span>${h}</span></div>`).join("")}
       ${detAlert("sub",'accent',`<b>Abonnements</b> : ${eur(sub)} par mois, soit ${eur(sub*12,0)} par an.`,opRows(itemOps(md,i=>i.cat==="Abonnements"),"/mois"))}
       ${detAlert("debt",'accent',`<b>Crédits et paiements fractionnés</b> : ${eur(debt)} ce mois-ci, ${Math.round(debt/((md.rev.q+md.rev.j)||1)*100)} % des revenus du foyer.`,opRows(itemOps(md,i=>i.cat==="Crédits & dettes")))}
@@ -1259,6 +1265,7 @@ main.addEventListener("click",async e=>{
     else await write(()=>S.db.doc("accounts/"+id).update({deferredUntil:CUR}),`Débit immédiat à partir de ${mLabel(shiftM(CUR,1)).toLowerCase()}`);return}
   if(t.dataset.defgoal){const v=+t.dataset.defgoal;await write(()=>S.db.doc("goals/sortie-differe-"+(S.me||"quentin")).set({name:"Sortie du débit différé",target:v,saved:0,deadline:shiftM(CUR,3),monthly:Math.ceil(v/3),payer:S.me||"quentin",place:"Compte courant",order:Date.now()}),"Objectif créé");return}
   if(t.dataset.defamexrec){await write(()=>S.db.doc("recurring/"+t.dataset.defamexrec).update({active:false}),"Charge retirée du prévisionnel");return}
+  if(t.dataset.amexcancel){await write(()=>S.db.doc(mineDoc()).update({amexCancelled:CUR,amexUntil:amexM("amexUntil")||shiftM(CUR,-1)}),"Amex annulée : plus de rappel");return}
   if(t.id==="girlyT"){try{localStorage.setItem("bf.girly",isGirly()?"0":"1")}catch(_){}applyGirly();render();return}
   if(t.id==="impCancel"){S.import=null;render();return}
   if(t.id==="impClose"){S.importDone=null;render();return}
@@ -1409,6 +1416,7 @@ function vReglages(){
       <div class="row"><span class="muted">Connecté avec</span><span style="overflow-wrap:anywhere;text-align:right">${esc(A.email||"—")}</span></div>
       <div class="row"><span class="muted">Je suis</span><span class="pill ${me==="juliette"?"j":"q"}">${PAYERS[me]||"—"}</span></div>
       <div class="row"><span class="muted">Thème rose ✿</span><button class="btn small" id="girlyT" aria-pressed="${isGirly()}">${isGirly()?"Activé":"Désactivé"}</button></div>
+      ${amexKnown()?`<div class="row"><span class="muted">Amex gratuite jusqu'en<div class="small">${amexM("amexCancelled")?"carte annulée":"rappel pour l'annuler un mois avant"}</div></span>${amexM("amexCancelled")?`<span class="pill good">annulée</span>`:`<input id="amexFree" type="month" value="${esc(amexM("amexFreeUntil")||"")}" style="max-width:150px">`}</div>`:""}
       <div class="row"><span class="muted">Synchronisation</span><span>${SYNC[S.syncStatus]||"—"}</span></div>
     </div>
     ${A.signOut?(isPend("out")?`<button class="btn" id="sOut" style="margin-top:12px;background:var(--bad);color:#fff;border-color:var(--bad)">Se déconnecter ?</button>`:`<button class="btn" id="sOut" style="margin-top:12px">Se déconnecter</button>`):""}</div>
@@ -1466,6 +1474,7 @@ main.addEventListener("click",async e=>{
   if(t.id==="appReload"){try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(_){}location.reload();return}
 });
 main.addEventListener("change",async e=>{const t=e.target;
+  if(t.id==="amexFree"){const v=/^\d{4}-\d{2}$/.test(t.value)?t.value:null;await write(()=>S.db.doc(mineDoc()).update({amexFreeUntil:v}),v?`Rappel noté : ${mLabel(shiftM(v,-1)).toLowerCase()}`:"Rappel retiré");return}
   if(t.id==="jFile"&&t.files.length){const f=t.files[0];let o=null;try{o=normBackup(JSON.parse(await f.text()))}catch(_){}
     S.jsonImport=o?{name:f.name,obj:o}:{error:"Ce fichier n'est pas une sauvegarde du budget (fichier JSON attendu : budget-donnees.json)."};S.pending=null;render()}});
 main.addEventListener("submit",async e=>{const f=e.target;
