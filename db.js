@@ -48,6 +48,8 @@ const OWNERS=["quentin","juliette"];
 function ownerOf(col,id,data){const sfx=String(id).split("~")[1];
   if(col==="months"||col==="settings")return OWNERS.includes(sfx)?sfx:null;
   if(!data)return null;
+  // achat payé avec le compte de l'un pour l'autre (Juliette sur la carte de Quentin) : les deux le voient
+  if(col==="expenses"&&OWNERS.includes(data.payer)&&data.account&&typeof window!=="undefined"&&window.BF_accOwner){const ao=window.BF_accOwner(data.account);if(OWNERS.includes(ao)&&ao!==data.payer)return null}
   if(col==="expenses"||col==="recurring"||col==="goals")return OWNERS.includes(data.payer)?data.payer:null;
   if(col==="accounts"){if(OWNERS.includes(data.owner))return data.owner;if(data.owner==="commun"||data.kind==="joint")return null;return "quentin"}
   return null}

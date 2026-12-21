@@ -4,6 +4,7 @@ const PAYERS={commun:"Commun",quentin:"Quentin",juliette:"Juliette"};
 const PRIV=()=>!!(S.auth&&S.auth.priv&&S.me);
 const MYW=()=>S.me==="juliette"?"j":"q";
 const seeW=W=>!PRIV()||W===MYW();
+window.BF_accOwner=id=>{const a=(typeof S!=="undefined"&&S.accounts||[]).find(x=>x.id===id);return a?ownerOf(a):null};
 const OTHER=()=>S.me==="juliette"?"quentin":"juliette";
 // thème rose : petite pluie de cœurs et de paillettes quand on touche un bouton principal
 function heartBurst(x,y){if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;const G=["♥","✦","♡","✧","♥","✨"];
@@ -382,6 +383,14 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
       <div><b>${++n}. Les prélèvements regroupés juste après la paie.</b> Demande aux organismes (loyer, assurances, crédits) de prélever entre le 1er et le 10 : l'argent est là quand ils passent.</div>
       ${save>0?`<div><b>${++n}. Épargne automatique.</b> Ces derniers mois, il te restait en moyenne ${eur(avgLeft,0)} à la fin du mois. Mets-en ${eur(save,0)} de côté par virement permanent dès la paie, et pas « ce qui reste » à la fin.</div>`:`<div><b>${++n}. Épargne.</b> Une fois les découverts finis, mets de côté dès la paie, même 50 €, par virement permanent : c'est ce qui marche le mieux.</div>`}
     </div></div>`}
+// total d'un mois de carte, et qui doit quoi : à moi, commun (partagé), à l'autre (elle/il me rembourse)
+function splitBox(l,k,st,sq){if(!l.length)return "";const A=e=>+e.amount||0,me=S.me||"quentin",ot=OTHER(),T=l.reduce((t,e)=>t+A(e),0);
+  const g={moi:l.filter(e=>e.payer!=="commun"&&e.payer!==ot),commun:l.filter(e=>e.payer==="commun"),autre:l.filter(e=>e.payer===ot)},S_=x=>x.reduce((t,e)=>t+A(e),0);
+  const shO=me==="quentin"?1-sq:sq,owe=S_(g.autre)+S_(g.commun)*shO,on=PAYERS[ot]||"l'autre",line=(t,x,c)=>x.length?`<details class="pdet"><summary class="catbar"><span>${t}</span><span class="amt small">${eur(S_(x))}${c?` <span class="muted">${c}</span>`:""}</span></summary><div class="rows small" style="margin:6px 0">${x.sort((p,q)=>p.date<q.date?-1:1).map(e=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">${esc(e.cat||"")}</span></span><span class="amt">${eur(A(e))}</span></div>`).join("")}</div></details>`:"";
+  return `<div class="card" style="margin:0 0 10px;padding:12px 14px;box-shadow:none"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Achats de ${MN[+k.slice(5)-1].toLowerCase()}</b><span class="small muted">${st}${k===CUR?"":`, en ${MN[+shiftM(k,1).slice(5)-1].toLowerCase()}`}</span></div>
+    <div style="font-size:26px;font-weight:700;margin:4px 0" class="amt">${eur(T)}</div>
+    ${line("À toi",g.moi)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${line(`Pour ${on}`,g.autre)}
+    ${owe>=1?`<div class="small" style="margin-top:6px">→ <b>${esc(on)} te doit ${eur(owe)}</b>${g.commun.length?` (ses achats + sa part des communs)`:""}. Demande-le avant le prélèvement.</div>`:""}</div>`}
 // analyse des achats faits avec une carte à débit différé (Ultim…) : où part l'argent qui sera prélevé le mois prochain
 function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me));if(!cards.length)return "";
   const last3=[1,2,3].map(i=>shiftM(CUR,-i)),nm=MN[+CUR.slice(5)-1].toLowerCase(),nx=MN[+shiftM(CUR,1).slice(5)-1].toLowerCase(),sq=S.settings.splitQ??.5;
@@ -407,6 +416,7 @@ function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||own
     tips.push(`Tout ce que tu paies avec cette carte en ${nm} sort de ton compte en ${nx}. Avant un achat, demande-toi si tu le paierais avec ta carte immédiate.`);
     return `<div class="card"><h2>Carte ${esc(a.name.replace(/^.*carte\s*/i,"").replace(/\s*\(.*\)/,""))} : tes achats</h2>
     <p class="small muted" style="margin:6px 0 10px">Débit différé : les achats de ${nm} seront prélevés en ${nx}.</p>
+    ${[[shiftM(CUR,-1),cardPending(a).prev>=1?"à prélever":"déjà prélevé"],[CUR,"en cours"]].map(([k,st])=>splitBox(inM(k),k,st,sq)).join("")}
     <div class="kpis" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div><div class="small muted">${MN[+CUR.slice(5)-1]} jusqu'ici</div><b class="amt">${eur(sum(cur),0)}</b>${proj>sum(cur)+5?`<div class="small muted">vers ${eur(proj,0)} fin du mois</div>`:""}</div>
       <div><div class="small muted">Moyenne par mois</div><b class="amt">${eur(avg,0)}</b>${past.length?`<div class="small muted">sur ${past.length} mois</div>`:""}</div></div>
@@ -596,6 +606,8 @@ async function fixAmex(){if(!S.db)return;
         const k=e.date.slice(0,7),pd=paidIn(k)[r.id],other=r.account&&r.account!==e.account;
         // le même argent que le virement : la charge garde son montant (104 €) et son compte, une seule fois
         if(!pd||(other&&pd.acc===e.account)){const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:other?{d:e.date,a:amtFor(r,k)||+e.amount,acc:r.account,via:e.account,...ow}:{d:e.date,a:+e.amount,acc:e.account,...ow}}})}}catch(_){}}}}
+  // mes achats payés avec le compte de l'autre : on les partage pour qu'il/elle les voie (ce que je lui dois)
+  if(PRIV())for(const e of (S.expRaw||[]).filter(e=>e.payer===S.me&&!amexFixed.has("sh"+e.id))){const ao=window.BF_accOwner(e.account);if(ao&&ao!=="commun"&&ao!==S.me){amexFixed.add("sh"+e.id);try{await S.db.doc("expenses/"+e.id).update({sharedWith:ao})}catch(_){}}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
   const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
   if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
@@ -930,7 +942,7 @@ function vApercu(){
   const al=alerts(md);
   const fixTot=md.fix.c+md.fix.j+md.fix.q, varTot=md.v.c+md.v.j+md.v.q;
   const balances=S.accounts.filter(a=>a.balance!=null);
-  const sumBal=balances.reduce((a,b)=>a+(+b.balance||0),0);
+  const sumBal=balances.reduce((t,b)=>t+realBal(b),0),pendT=balances.reduce((t,b)=>t+cardPending(b).tot,0);
   const sub=md.items.filter(i=>i.cat==="Abonnements").reduce((a,i)=>a+i.c+i.j+i.q,0);
   const debt=md.items.filter(i=>i.cat==="Crédits & dettes").reduce((a,i)=>a+i.c+i.j+i.q,0);
   return `
@@ -939,7 +951,7 @@ function vApercu(){
     <div class="kpi"><span class="label">${PRIV()?"Mes revenus":"Revenus du foyer"}</span><span class="v">${eur(PRIV()?md.rev[MYW()]:md.rev.q+md.rev.j,0)}</span></div>
     <div class="kpi"><span class="label">Charges fixes</span><span class="v">${eur(fixTot,0)}</span><span class="small muted">dont ${eur(md.fix.c,0)} en commun</span></div>
     <div class="kpi"><span class="label">Dépenses courantes</span><span class="v">${eur(varTot,0)}</span><span class="small muted">${md.exp.length} opération${md.exp.length>1?"s":""}</span></div>
-    <div class="kpi"><span class="label">Solde des comptes</span><span class="v">${balances.length?eur(sumBal,0):"—"}</span><span class="small muted">${balances.length}/${S.accounts.length} comptes renseignés</span></div>
+    <div class="kpi"><span class="label">Solde des comptes</span><span class="v">${balances.length?eur(sumBal,0):"—"}</span><span class="small muted">${balances.length}/${S.accounts.length} comptes renseignés${pendT>=1?` · achats carte différée déjà déduits (${eur(pendT,0)})`:""}</span></div>
   </div>
   <div class="people">
     ${seeW("q")?personCard("q","Quentin",md.rev.q,md.partQ,md.resteQ,md.fix.q,md.shQ+md.v.c*sq,md.v.q,"var(--q)"):""}
@@ -1045,7 +1057,18 @@ const ownerOf=a=>a.owner||(a.kind==="joint"?"commun":"quentin");
 function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</span>`:b==="Boursorama"?`<span class="bank bo">BO</span>`:`<span class="bank re">R</span>`}
 // solde prévu en fin de mois civil : solde connu ce mois-ci moins les prélèvements encore à passer (plan de virements)
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
-function forecast(a){if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
+// carte à débit différé : achats déjà faits mais pas encore prélevés (le solde de la banque ne les compte pas)
+const DEBIT_RE=/relev\w* diff|debit diff|carte diff|releve carte|prlv carte|facture carte/;
+function cardPending(a){if(!a.deferredCard)return{prev:0,cur:0,tot:0};const pk=shiftM(CUR,-1),A=e=>+e.amount||0;
+  const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned));
+  const debited=S.expenses.some(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===CUR&&DEBIT_RE.test(norm(e.label||"")))||(a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR&&a.debitedAt&&String(a.debitedAt).slice(0,7)===CUR);
+  const prev=debited||(a.deferredUntil&&pk>=a.deferredUntil)?0:L.filter(e=>e.date.slice(0,7)===pk).reduce((t,e)=>t+A(e),0),cur=L.filter(e=>e.date.slice(0,7)===CUR).reduce((t,e)=>t+A(e),0);
+  return{prev,cur,tot:prev+cur}}
+const realBal=a=>a.balance==null?null:+a.balance-cardPending(a).tot;
+function forecast(a){if(a.deferredCard&&a.balance!=null&&a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR){const p=cardPending(a),x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);
+    const up=(x?x.ch.filter(c=>!c.done&&c.id!=="carte"):[]).concat(p.prev>=1?[{name:`Carte (achats de ${MN[+shiftM(CUR,-1).slice(5)-1].toLowerCase()})`,amt:p.prev,day:null}]:[]);
+    return{end:+a.balance-up.reduce((t,c)=>t+c.amt,0),up,card:p}}
+  if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
   const up=x.ch.filter(c=>!c.done);return{end:+a.balance-up.reduce((s,c)=>s+c.amt,0),up}}
 // pourquoi ce compte est (ou sera) à découvert : ce qui est sorti en plus de ce que le plan prévoyait
 function overdraftWhy(a){const k=CUR,out=[],nm=id=>(S.recurring.find(r=>r.id===id)||{}).name||"?";
@@ -1097,7 +1120,8 @@ function vComptes(){
   ${[["quentin","Comptes de Quentin"],["juliette","Comptes de Juliette"],["commun","Comptes joints"]].map(([o,t])=>{const list=S.accounts.filter(a=>ownerOf(a)===o).sort((a,b)=>(a.order||0)-(b.order||0));return list.length?`<h2 style="margin-top:4px">${t}</h2><div class="acc-grid">${list.map(a=>`<div class="card acc${ownerOf(a)==="juliette"?" jacc":""}">
     <div class="head"><div style="display:flex;gap:10px;align-items:center">${bankBadge(a.bank)}<div><h3>${esc(a.name)}</h3><div class="small muted">${a.kind==="joint"?"Compte joint":"Compte perso"}${a.salary?" · salaire":""}</div></div></div></div>
     <div><div class="label">Solde</div><div class="bal" style="color:${a.balance<0?"var(--bad)":"inherit"}">${a.balance==null?"—":eur(a.balance)}</div>
-    <div class="small muted">${a.updatedAt?"mis à jour le "+new Date(a.updatedAt).toLocaleDateString("fr-FR"):"pas encore renseigné"}</div></div>
+    <div class="small muted">${a.updatedAt?"mis à jour le "+new Date(a.updatedAt).toLocaleDateString("fr-FR"):"pas encore renseigné"}</div>
+    ${a.deferredCard&&a.balance!=null&&cardPending(a).tot>=1?(p=>`<div class="small" style="margin-top:4px"><span class="muted">Achats carte pas encore prélevés :</span> <span class="amt">${eur(p.tot)}</span>${p.prev>=1?` <span class="muted">(dont ${eur(p.prev,0)} de ${MN[+shiftM(CUR,-1).slice(5)-1].toLowerCase()})</span>`:""}<br><span class="muted">Solde réel, carte comptée :</span> <b class="amt" style="color:var(--${realBal(a)<0?"bad":"good"})">${eur(realBal(a))}</b></div>`)(cardPending(a)):""}</div>
     <div class="small"><span class="muted">Prélèvements fixes rattachés :</span> <span class="amt">${eur(fixBy[a.id]||0)}</span></div>
     ${(()=>{const f=forecast(a);return f?`<div class="small"><span class="muted">Prévu fin ${MN[+CUR.slice(5)-1].toLowerCase()}, après les ${f.up.length} prélèvement${f.up.length>1?"s":""} à venir${a.kind==="joint"?" (hors virements de Quentin et Juliette)":""} :</span> <b class="amt" style="color:var(--${f.end<0?"bad":"good"})">${eur(f.end)}</b></div>`:""})()}
     ${leaveBox(a)}
