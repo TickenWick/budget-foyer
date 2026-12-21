@@ -6,4 +6,4 @@ window.BF_CONFIG = {
   SUPABASE_URL: "https://whbwlmdemkvbichdqlwb.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_XCUqN8BgFfdjKle1d5nMow_Jk-__QuH"
 };
-window.BF_VERSION = "1.0.37";
+window.BF_VERSION = "1.0.38";
