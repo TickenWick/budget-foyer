@@ -95,6 +95,8 @@ function knownUntil(accId){const a=S.accounts.find(x=>x.id===accId);const l=(S.b
 function chargeStatus(r,k=CUR){const due=amtFor(r,k);if(!r.active||!due||r.budget)return null;const p=paidIn(k)[r.id];
   if(p)return{st:!r.variable&&Math.abs(p.a-due)>0.5?"diff":"ok",d:p.d,a:p.a,due,acc:p.acc||null};
   if(!r.day||!r.account)return{st:"wait",due};
+  // payé avec une carte à débit différé (ou montant variable) : pas de prélèvement à attendre ce jour-là
+  if(r.variable||(S.accounts.find(a=>a.id===r.account)||{}).deferredCard)return{st:"wait",due};
   const exp=`${k}-${String(Math.min(28,+r.day)).padStart(2,"0")}`,ku=knownUntil(r.account);
   const grace=new Date(exp);grace.setDate(grace.getDate()+3);
   if(k===CUR&&ku&&ku>=grace.toISOString().slice(0,10))return{st:"late",due,exp};
