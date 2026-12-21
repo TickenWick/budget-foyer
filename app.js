@@ -1059,16 +1059,18 @@ function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</s
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
 // carte à débit différé : la banque ne donne souvent les achats qu'une fois prélevés.
 // On garde les achats en attente (encours) et le montant de chaque prélèvement de la carte (debits), sur la fiche du compte.
-async function keepCardInfo(a,ops,pending){const deb={...(a.debits||{})};
+async function keepCardInfo(a,ops,pending,lid){const deb={...(a.debits||{})};
   for(const o of ops)if(o.amount<0&&DEBIT_RE.test(norm(o.label||"")))deb[o.date.slice(0,7)]=Math.round(-o.amount*100)/100;
   const enc=Array.isArray(pending)?pending.filter(o=>o.amount<0).map(o=>({date:o.date,label:o.label,amount:Math.round(-o.amount*100)/100})):null;
-  const up={debits:deb};if(enc)Object.assign(up,{encours:enc,encoursAt:new Date().toISOString()});
+  // la carte et le compte sont deux liaisons pour la même fiche : chacune garde ses achats en attente
+  const up={debits:deb};if(enc)Object.assign(up,{encoursBy:{[lid||"x"]:enc},encoursAt:new Date().toISOString()});
   try{await S.db.doc("accounts/"+a.id).update(up)}catch(_){}}
 // tous les achats d'une carte différée : ceux enregistrés, les achats en attente pas encore enregistrés, et ce qui manque au relevé
 function cardOps(a){const A=e=>+e.amount||0;
   const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&!DEBIT_RE.test(norm(e.label||"")));
   const near=(e,o)=>Math.abs(A(e)-o.amount)<0.01&&Math.abs(new Date(e.date)-new Date(o.date))<=8*864e5;
-  const used=new Set(),enc=(a.encours||[]).filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,pending:true}});
+  const pend=[...(a.encours||[]),...Object.values(a.encoursBy||{}).flat()].filter((o,i,arr)=>arr.findIndex(x=>x.date===o.date&&x.amount===o.amount&&x.label===o.label)===i);
+  const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,pending:true}});
   const all=L.concat(enc);
   for(const[dm,D]of Object.entries(a.debits||{})){const pm=shiftM(dm,-1),got=all.filter(e=>e.date.slice(0,7)===pm).reduce((t,e)=>t+A(e),0);
     if(D-got>=5)all.push({id:"gap"+pm,date:pm+"-28",month:pm,label:"Achats sans détail (d'après le prélèvement de la carte)",amount:Math.round((D-got)*100)/100,cat:"Sans détail",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,nodetail:true})}
@@ -1889,8 +1891,8 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
       const ops=r.ops||[];if(acc&&acc.deferredCard){let old=[];
         // première fois : on remonte 4 mois pour retrouver les prélèvements de la carte (moyenne, mois sans détail)
         if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-85*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
-        await keepCardInfo(acc,old.concat(ops),r.pending)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
-      groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
+        await keepCardInfo(acc,old.concat(ops),r.pending,l.id)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
+      groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`${/carte|card|cb\b/i.test(l.label||"")?"carte · ":""}depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
         bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
       l.last_sync=new Date().toISOString()}
     catch(e){if(/ne répond pas|limite/i.test(e.message||""))try{localStorage.setItem(bkBusyKey(l.id),String(Date.now()))}catch(_){}
