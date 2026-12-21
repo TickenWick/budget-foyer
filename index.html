@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Budget du foyer</title>
-<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0F1422" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F2F3F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#07080C" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Budget">
@@ -264,6 +264,136 @@ main{min-width:0}
 }
 #sync[hidden]{display:none}
 
+/* ================= Design 2027 ================= */
+/* surfaces douces, grands rayons, verre dépoli, chiffres larges ; le thème rose de Juliette se pose par-dessus */
+:root{
+  --bg:#F2F3F7; --surface:#FFFFFF; --sunk:#ECEEF3; --line:#E2E5EC; --raised:#FFFFFF;
+  --ink:#0C0F1A; --muted:#6A7183; --accent:#4F5BFF; --accent-2:#9B6BFF; --accent-soft:#ECEEFF;
+  --q:#4F5BFF; --j:#E0407E; --j-bg:#FFE9F2; --c:#0EA27E;
+  --good:#0E9F6E; --warn:#C27803; --bad:#E5484D; --good-bg:#E3F7EE; --warn-bg:#FFF3DB; --bad-bg:#FFE8E8;
+  --f-display:-apple-system,"SF Pro Display",system-ui,"Segoe UI",Roboto,sans-serif;
+  --f-body:-apple-system,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;
+  --f-num:-apple-system,"SF Pro Display",system-ui,"Segoe UI",Roboto,sans-serif;
+  --r:22px; --r-s:14px;
+  --shadow:0 1px 2px rgba(12,15,26,.04),0 8px 24px -12px rgba(12,15,26,.12);
+  --glass:color-mix(in srgb,var(--surface) 72%,transparent);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#07080C; --surface:#12141B; --sunk:#1A1D26; --line:#242835; --raised:#181B24;
+  --ink:#F3F5FA; --muted:#8D94A8; --accent:#8C96FF; --accent-2:#B794FF; --accent-soft:#1E2246;
+  --q:#8C96FF; --j:#FF7EB6; --j-bg:#2E1424; --c:#3DDBB0;
+  --good:#45D49A; --warn:#F5B543; --bad:#FF6B72; --good-bg:#0F2A20; --warn-bg:#2E230C; --bad-bg:#33141A;
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -16px rgba(0,0,0,.8)}}
+:root[data-theme="dark"]{
+  --bg:#07080C; --surface:#12141B; --sunk:#1A1D26; --line:#242835; --raised:#181B24;
+  --ink:#F3F5FA; --muted:#8D94A8; --accent:#8C96FF; --accent-2:#B794FF; --accent-soft:#1E2246;
+  --q:#8C96FF; --j:#FF7EB6; --j-bg:#2E1424; --c:#3DDBB0;
+  --good:#45D49A; --warn:#F5B543; --bad:#FF6B72; --good-bg:#0F2A20; --warn-bg:#2E230C; --bad-bg:#33141A;
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -16px rgba(0,0,0,.8)}
+body{font-size:15.5px;letter-spacing:-.005em;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(70% 38% at 85% -4%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),radial-gradient(60% 30% at 0% 0%,color-mix(in srgb,var(--accent-2) 12%,transparent),transparent 70%),var(--bg);background-attachment:fixed}
+body::before{background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+h1,h2,h3{letter-spacing:-.025em}
+h1{font-size:30px;font-weight:800} h2{font-size:20px;font-weight:700} h3{font-size:16px;font-weight:650}
+.label{font-size:11px;letter-spacing:.09em;font-weight:650}
+.num,.amt{font-family:var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+/* en-tête : grand titre, sélecteur de mois en verre */
+header.top{padding-block:10px 14px}
+.top .label{color:var(--accent)}
+.monthnav{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border:1px solid color-mix(in srgb,var(--line) 70%,transparent);box-shadow:var(--shadow);padding:4px}
+.monthnav button{background:var(--sunk);font-size:20px;font-weight:500}
+.monthnav button:hover{background:var(--accent-soft);color:var(--accent)}
+.monthnav span{font-weight:700;letter-spacing:-.02em}
+nav.tabs{background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:0;border-radius:999px;padding:5px;margin-bottom:18px;box-shadow:var(--shadow)}
+nav.tabs button{border-radius:999px;padding:8px 14px}
+nav.tabs button[aria-selected="true"]{background:var(--ink);color:var(--surface)}
+
+@keyframes bf-in{from{opacity:0;transform:translateY(6px)}}
+/* cartes */
+.card,.kpi,.person,.goal{border:1px solid color-mix(in srgb,var(--line) 60%,transparent);box-shadow:var(--shadow);border-radius:var(--r)}
+.card{padding:20px}
+.card>h2:first-child,.card .head h2{margin-bottom:2px}
+.kpis{gap:12px}
+.kpi{padding:16px 16px 14px;gap:4px;position:relative;overflow:hidden}
+.kpi .v{font-size:24px;font-weight:700;letter-spacing:-.03em}
+.kpi .label{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--muted)}
+/* fiche de chacun : carte « héros » teintée */
+.person{padding:20px;gap:12px;border-top:0;position:relative;overflow:hidden;
+  background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--pc) 22%,transparent),transparent 60%),radial-gradient(80% 70% at 0% 100%,color-mix(in srgb,var(--accent-2) 10%,transparent),transparent 70%),var(--surface)}
+.person .big{font-size:40px;font-weight:800;letter-spacing:-.045em}
+.person .label{text-transform:none;letter-spacing:0;font-size:13px}
+.bar{height:10px;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.bar i{border-radius:99px}
+.person .bar i:first-child{background:linear-gradient(90deg,var(--pc),color-mix(in srgb,var(--pc) 55%,var(--accent-2)))!important}
+/* pastilles et alertes */
+.pill{font-size:12px;padding:3px 10px;font-weight:650;letter-spacing:-.005em}
+.alerts{gap:10px}
+.alert{border-left:0;border-radius:var(--r-s);padding:13px 14px 13px 34px;position:relative;line-height:1.45;
+  background:color-mix(in srgb,var(--ac) 9%,var(--surface));border:1px solid color-mix(in srgb,var(--ac) 22%,transparent)}
+.alert::before{content:"";position:absolute;left:14px;top:19px;width:8px;height:8px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 18%,transparent)}
+.alert.pdet{display:block}
+/* boutons en gélule */
+.btn{border-radius:999px;font-weight:650;border-color:color-mix(in srgb,var(--line) 80%,transparent);background:var(--sunk);transition:transform .12s ease,background .2s}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:#fff;box-shadow:0 8px 20px -10px var(--accent)}
+:root[data-theme="dark"] .btn.primary{color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.primary{color:#fff}}
+.btn.ghost{background:transparent;border-color:transparent}
+.alert .btn{background:var(--surface)}
+/* champs remplis */
+input,select{background:var(--sunk);border:1px solid transparent;border-radius:12px;padding:9px 12px}
+input:focus,select:focus{background:var(--surface);border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);outline:none}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg{border-radius:999px;padding:4px;background:var(--sunk)}
+.seg button{border-radius:999px}
+.seg button[aria-pressed="true"]{box-shadow:0 2px 8px -2px rgba(12,15,26,.18)}
+th{font-size:11px;letter-spacing:.08em;border-bottom-color:var(--line)}
+td{border-bottom-color:color-mix(in srgb,var(--line) 70%,transparent)}
+.goal{background:var(--surface)}
+.empty{border-radius:var(--r);background:color-mix(in srgb,var(--surface) 60%,transparent)}
+.notice{border-radius:var(--r-s)}
+.toast{border-radius:999px;padding:12px 20px;background:color-mix(in srgb,var(--ink) 88%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 12px 30px -12px rgba(0,0,0,.45);animation:bf-in .25s ease}
+.bank{border-radius:10px}
+.filein{border-radius:var(--r-s)}
+/* tiroir « Plus » */
+.sheet{-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+/* iPhone : barre d'onglets flottante en verre */
+@media (max-width:640px){
+  .wrap{padding-block:8px calc(104px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:28px}
+  .card{padding:18px}
+  .bnav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:28px;padding:6px;
+    background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 14px 40px -14px rgba(12,15,26,.35)}
+  .bnav button{font-size:10px;font-weight:600;border-radius:20px;gap:3px;min-height:52px;transition:background .2s,color .2s}
+  .bnav .ic{display:block;width:22px;height:22px;font-size:0}
+  .bnav .ic svg{width:22px;height:22px;display:block}
+  .bnav button[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
+  .sheet{background:rgba(5,7,12,.35)}
+  .sheet-in{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:26px;padding:8px;
+    background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);box-shadow:0 20px 50px -16px rgba(0,0,0,.45);animation:bf-in .22s ease}
+  .sheet-in button{border-bottom:0;border-radius:18px;padding:14px 14px;font-size:16px;font-weight:600}
+  .sheet-in button:active,.sheet-in button[aria-current="page"]{background:var(--accent-soft);color:var(--accent)}
+  table.rt tr{border-bottom-color:color-mix(in srgb,var(--line) 70%,transparent)}
+  table.rt tr.jrow{border-radius:14px}
+  .person .big{font-size:38px}
+}
+@media (prefers-reduced-motion:reduce){.toast,.sheet-in{animation:none}.btn{transition:none}}
+
+@media (max-width:640px){
+  header.top{flex-direction:column;align-items:stretch;gap:12px;flex-wrap:nowrap}
+  .monthnav{justify-content:space-between}
+  .monthnav span{flex:1;white-space:nowrap;font-size:16px;min-width:0}
+  .sheet-in button{display:flex;align-items:center;gap:14px}
+  .sheet-in .si{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--sunk);color:var(--accent);flex:0 0 auto}
+  .sheet-in .si svg{width:20px;height:20px}
+  .sheet-in button[aria-current="page"] .si{background:var(--surface)}
+}
+/* le thème rose garde ses couleurs : quelques réglages pour le nouveau dessin */
+:root[data-girly]{--accent-2:#B46CFF;--r:22px}
+:root[data-girly] .bnav{background:color-mix(in srgb,var(--surface) 78%,transparent)}
+:root[data-girly] .bnav button[aria-current="page"]{background:var(--accent-soft)}
+:root[data-girly] .person{background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 60%),radial-gradient(80% 70% at 0% 100%,color-mix(in srgb,#B46CFF 16%,transparent),transparent 70%),var(--surface)}
+
 /* thème rose (compte de Juliette ; désactivable dans Réglages) */
 :root[data-girly]{--bg:#FFF0F6;--surface:#FFFFFF;--sunk:#FDE3EE;--line:#F7CCDD;--ink:#4A1631;--muted:#9B5A7B;--accent:#E0407E;--accent-soft:#FFE1EE;--q:#7C5CD6;--j:#D81B72;--j-bg:#FFE1EE;--r:18px}
 @media (prefers-color-scheme:dark){:root[data-girly]:not([data-theme="light"]){--bg:#1D0C17;--surface:#2A1222;--sunk:#36172C;--line:#52223F;--ink:#FDE8F2;--muted:#D79BBA;--accent:#FF8CBE;--accent-soft:#4A1C37;--q:#B9A2FF;--j:#FF8CBE;--j-bg:#4A1C37}}
@@ -334,15 +464,15 @@ main{min-width:0}
   <main id="main"></main>
 </div>
 <nav class="bnav" aria-label="Navigation">
-  <button data-b="apercu"><span class="ic">◐</span>Aperçu</button>
-  <button data-b="plan"><span class="ic">⇄</span>Plan</button>
-  <button data-b="prev"><span class="ic">▤</span>Prévision</button>
-  <button data-b="analyse"><span class="ic">◎</span>Épargne</button>
-  <button data-b="depenses"><span class="ic">＋</span>Dépenses</button>
-  <button data-b="more"><span class="ic">…</span>Plus</button>
+  <button data-b="apercu"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9" rx="2.2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2.2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2.2"/><rect x="3" y="15" width="7.5" height="6" rx="2.2"/></svg></span>Aperçu</button>
+  <button data-b="plan"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13l-3.5-3.5"/><path d="M20 17H7l3.5 3.5"/></svg></span>Plan</button>
+  <button data-b="prev"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4"/><path d="M8 14h3M8 17h6"/></svg></span>Prévision</button>
+  <button data-b="analyse"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 16.5a4.5 4.5 0 1 1 4.5-4.5"/><path d="M12 12l8-8M16 4h4v4"/></svg></span>Épargne</button>
+  <button data-b="depenses"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="6"/><path d="M12 8v8M8 12h8"/></svg></span>Dépenses</button>
+  <button data-b="more"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/></svg></span>Plus</button>
 </nav>
 <div class="sheet" id="sheet" hidden><div class="sheet-in">
-  <button data-b="credits">Crédits et paiements en plusieurs fois</button><button data-b="banques">Banques en direct</button><button data-b="import">Importer des relevés</button><button data-b="fixes">Charges fixes</button><button data-b="comptes">Comptes</button><button data-b="historique">Historique</button><button data-b="reglages">Réglages</button>
+  <button data-b="credits"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg></span>Crédits et paiements en plusieurs fois</button><button data-b="banques"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg></span>Banques en direct</button><button data-b="import"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V17"/></svg></span>Importer des relevés</button><button data-b="fixes"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 4v4.6h-4.6"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20v-4.6h4.6"/></svg></span>Charges fixes</button><button data-b="comptes"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5A2.5 2.5 0 0 1 6 6h12.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2.5 2.5 0 0 1-2.5-2.5z"/><path d="M3.5 8.5A2.5 2.5 0 0 1 6 6h10V4H6"/><circle cx="16.5" cy="13.5" r="1.3" fill="currentColor"/></svg></span>Comptes</button><button data-b="historique"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M7.5 15l3.5-4 3 2.5 5-6"/></svg></span>Historique</button><button data-b="reglages"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Réglages</button>
 </div></div>
 <div id="toast" class="toast" hidden></div>
 <script src="config.js"></script>
