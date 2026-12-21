@@ -5,10 +5,19 @@ const PRIV=()=>!!(S.auth&&S.auth.priv&&S.me);
 const MYW=()=>S.me==="juliette"?"j":"q";
 const seeW=W=>!PRIV()||W===MYW();
 const OTHER=()=>S.me==="juliette"?"quentin":"juliette";
+// thème rose : petite pluie de cœurs et de paillettes quand on touche un bouton principal
+function heartBurst(x,y){if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;const G=["♥","✦","♡","✧","♥","✨"];
+  for(let i=0;i<10;i++){const el=document.createElement("span");el.className="bf-pop";el.textContent=G[i%G.length];el.setAttribute("aria-hidden","true");
+    const a=-Math.PI/2+(Math.random()-.5)*2.4,d=50+Math.random()*60;
+    el.style.left=x+"px";el.style.top=y+"px";el.style.fontSize=(12+Math.random()*12)+"px";
+    el.style.setProperty("--dx",Math.cos(a)*d+"px");el.style.setProperty("--dy",Math.sin(a)*d+"px");el.style.setProperty("--rot",(Math.random()*80-40)+"deg");
+    document.body.appendChild(el);setTimeout(()=>el.remove(),1000)}}
+document.addEventListener("pointerdown",e=>{if(!document.documentElement.hasAttribute("data-girly"))return;
+  const b=e.target.closest&&e.target.closest(".btn.primary,#girlyT,[data-incset]");if(b)heartBurst(e.clientX,e.clientY)},{passive:true});
 // thème rose : d'office sur le compte de Juliette, réglable sur chaque téléphone (Réglages)
 const isGirly=()=>{let v=null;try{v=localStorage.getItem("bf.girly")}catch(_){}return v==null?S.me==="juliette":v==="1"};
 function applyGirly(){const on=isGirly(),R=document.documentElement;if(on)R.dataset.girly="";else delete R.dataset.girly;
-  const h=document.getElementById("hello");if(h)h.textContent=on?`Coucou ${PAYERS[S.me]||""} ♡`:"Quentin & Juliette";
+  const h=document.getElementById("hello");if(h)h.textContent=on?`Coucou ${PAYERS[S.me]||""} ✨`:"Quentin & Juliette";
   document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{const d=/dark/.test(m.media);m.content=on?(d?"#1D0C17":"#FFF0F6"):(d?"#0F1422":"#F3F5F8")})}
 const SH=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const MN=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
