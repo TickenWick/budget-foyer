@@ -507,6 +507,24 @@ function savingDetail(A,sk,scope){
 /* ---------- paiements en plusieurs fois et crédits ---------- */
 // un paiement fractionné vu dans les relevés est considéré comme terminé quand :
 // toutes ses échéances sont passées (4 pour un 4x, 3 pour un 3x…), ou il n'est pas revenu le mois suivant (plus de 25 jours sans prélèvement) alors que des relevés plus récents du même compte sont importés
+// échéances vues pas prévues, par organisme et montant ; un 1er paiement un peu différent (Amazon 4x : 37,98 puis 34,57) rejoint la suite
+// « déjà N payés, il en reste X, dernier en … »
+function crLeftTxt(first,tot,last){if(!first||!(tot>0))return "Indique le nombre de fois en tout : l'app calcule ce qu'il reste à partir du 1er prélèvement.";
+  const paid=Math.max(0,Math.min(tot,monthsBetween(first,last)+1)),left=tot-paid,end=shiftM(first,tot-1);
+  return left>0?`${paid} déjà payé${paid>1?"s":""} : il en reste <b>${left}</b>, le dernier en ${mLabel(end).toLowerCase()}.`:`Les ${tot} sont déjà payés : c'est terminé.`}
+function crGroups(list){const um={};list.forEach(e=>{const k=crKey(e);(um[k]=um[k]||{k,m:merchant(e.label),list:[],t:0}).list.push(e);um[k].t+=+e.amount||0});
+  const gs=Object.values(um),first=g=>g.list.reduce((m,e)=>e.date<m.date?e:m,g.list[0]);
+  for(const a of gs.filter(g=>g.list.length===1)){const e=a.list[0];
+    const b=gs.find(b=>b!==a&&!b.gone&&b.m===a.m&&e.account===first(b).account&&(d=>d>=24&&d<=36)((new Date(first(b).date)-new Date(e.date))/864e5)&&Math.abs(+first(b).amount-+e.amount)<=+first(b).amount*.2);
+    if(b){b.list.push(e);b.t+=+e.amount||0;a.gone=true;delete um[a.k]}}
+  for(const g of Object.values(um)){g.list.sort((x,y)=>x.date.localeCompare(y.date));g.first=g.list[0];g.last=g.list[g.list.length-1];
+    // nombre d'échéances en tout : écrit dans le libellé (4X, 10X…), 4 pour PayPal, Klarna, Amazon 4x…
+    const lb=norm(g.list.map(e=>e.label).join(" "));g.nb=+((lb.match(/\b(\d+) ?x\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0))||null;
+    // les prélèvements mensuels déjà passés, du premier vu au dernier
+    g.paid=monthsBetween(g.first.date.slice(0,7),g.last.date.slice(0,7))+1;
+    const old=(S.expRaw||[]).filter(e=>e.account===g.first.account&&e.date).reduce((m,e)=>e.date<m?e.date:m,"9999");
+    g.histStart=old;g.maybeEarlier=(new Date(g.first.date)-new Date(old))/864e5<35}
+  return um}
 const crKey=e=>merchant(e.label).replace(/ Paiement$/,"")+" "+eur(Math.round(+e.amount),0);
 let ending=false;
 // anciens prélèvements American Express rangés en « crédit » : ce sont les achats du mois d'avant
@@ -523,7 +541,9 @@ async function fixAmex(){if(!S.db)return;
 async function autoEndCredits(){
   if(ending||!S.db||!S.expRaw)return;ending=true;
   const last={};S.expRaw.forEach(e=>{if(!last[e.account]||e.date>last[e.account])last[e.account]=e.date});
-  const g={};S.expRaw.filter(e=>e.credit&&!e.planned).forEach(e=>{const k=e.account+"|"+crKey(e);(g[k]=g[k]||[]).push(e)});
+  // mêmes regroupements que l'écran Crédits (1er paiement différent rattaché à la suite), compte par compte
+  const byAcc={};S.expRaw.filter(e=>e.credit&&!e.planned).forEach(e=>{(byAcc[e.account]=byAcc[e.account]||[]).push(e)});
+  const g={};for(const[acc,l]of Object.entries(byAcc))for(const x of Object.values(crGroups(l)))g[acc+"|"+x.k]=x.list;
   const days=(a,b)=>(new Date(b)-new Date(a))/864e5;
   let n=0;
   const today=now.toISOString().slice(0,10);
@@ -532,7 +552,7 @@ async function autoEndCredits(){
     const nb=+((lb.match(/\b(\d+) ?x\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0));
     // date estimée de la dernière échéance : une par mois après la dernière vue
     const endD=nb?(()=>{const d=new Date(lastD);d.setMonth(d.getMonth()+Math.max(0,nb-l.length));return d.toISOString().slice(0,10)})():null;
-    const done=(nb&&l.length>=nb)||(endD&&endD<today)||days(lastD,last[l[0].account])>(nb?25:40)||(!nb&&days(lastD,today)>45);
+    const done=(nb&&l.length>=nb)||(endD&&endD<today)||days(lastD,last[l[0].account])>40||(!nb&&days(lastD,today)>45);
     if(done){for(const e of l){try{await S.db.doc("expenses/"+e.id).update({planned:true,coveredBy:"terminé"});n++}catch(_){}}}}
   if(n)toast(`Paiements en plusieurs fois terminés retirés de la liste`);
   ending=false;
@@ -557,7 +577,7 @@ function vCredits(){
   // vu dans les relevés
   const seen=S.expRaw?S.expRaw.filter(e=>e.credit&&shOf(W,e.payer,sq)>0):[];
   const unplanned=seen.filter(e=>!e.planned);
-  const um={};unplanned.forEach(e=>{const k=crKey(e);(um[k]=um[k]||{k,m:merchant(e.label),list:[],t:0}).list.push(e);um[k].t+=+e.amount||0});
+  const um=crGroups(unplanned);
   const lastSeen=seen.reduce((m,e)=>e.date>m?e.date:m,"");const recent=g=>g.list.some(e=>e.date>=shiftM(lastSeen.slice(0,7),-1)+"-01");
   const hist={};seen.forEach(e=>{hist[e.month]=(hist[e.month]||0)+(+e.amount||0)*shOf(W,e.payer,sq)});
   const hk=Object.keys(hist).sort().slice(-6);
@@ -573,12 +593,14 @@ function vCredits(){
   </div>
   ${Object.values(um).some(recent)?`<div class="card" style="border-color:var(--warn)"><h2>Vus dans tes relevés, pas dans tes charges</h2>
     <p class="small muted" style="margin:6px 0 10px">Ces échéances sont prélevées mais l'app ne les prévoit pas : ajoute-les avec le nombre de fois restant pour qu'elles comptent dans le Plan et le Prévisionnel.</p>
-    ${Object.values(um).filter(recent).sort((a,b)=>b.t-a.t).map(g=>{const last=g.list.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
-      return `<div class="cut"><div class="cut-h"><span><b>${esc(g.k)}</b> <span class="small muted">· ${g.list.length} prélèvement${g.list.length>1?"s":""}, dernier le ${last.date.slice(8)}/${last.date.slice(5,7)} : ${eur(+last.amount)}</span></span><span class="amt">${eur(g.t)}</span></div>
-      <form class="form crAdd" data-name="${esc(g.k)}" data-m="${esc(g.m)}" data-acc="${esc(last.account)}" data-payer="${esc(last.payer)}" data-day="${+last.date.slice(8)}" style="margin-top:8px">
+    ${Object.values(um).filter(recent).sort((a,b)=>b.t-a.t).map(g=>{const last=g.last,fst=g.first;
+      return `<div class="cut"><div class="cut-h"><span><b>${esc(g.k)}</b> <span class="small muted">· ${g.list.length} prélèvement${g.list.length>1?"s":""}, le 1er vu le ${dmy(fst.date)}${Math.abs(+fst.amount-+last.amount)>0.005?` (${eur(+fst.amount)})`:""}, dernier le ${dmy(last.date)} : ${eur(+last.amount)}</span></span><span class="amt">${eur(g.t)}</span></div>
+      <form class="form crAdd" data-name="${esc(g.k)}" data-m="${esc(g.m)}" data-acc="${esc(last.account)}" data-payer="${esc(last.payer)}" data-day="${+last.date.slice(8)}" data-ids="${esc(g.list.map(e=>e.id).join(","))}" data-last="${last.date.slice(0,7)}" data-fa="${+fst.amount}" style="margin-top:8px">
         <label>Montant par mois<input name="amt" type="number" step="0.01" inputmode="decimal" value="${(+last.amount).toFixed(2)}"></label>
-        <label>Il reste combien de fois<input name="n" type="number" min="1" max="600" inputmode="numeric" placeholder="ex. 3" required></label>
-        <button class="btn" type="submit">Ajouter aux charges</button><button class="btn ghost" type="button" data-crdone="${esc(g.k)}">Déjà terminé</button></form></div>`}).join("")}</div>`:""}
+        <label>En tout (nombre de fois)<input name="tot" type="number" min="1" max="600" inputmode="numeric" placeholder="ex. 12" value="${g.nb||""}" required></label>
+        <label>1er prélèvement<input name="first" type="month" value="${fst.date.slice(0,7)}"></label>
+        <p class="small muted crLeft" style="grid-column:1/-1;margin:0">${crLeftTxt(fst.date.slice(0,7),g.nb,last.date.slice(0,7))}${g.maybeEarlier?` L'historique de ce compte commence le ${dmy(g.histStart)} : si le 1er prélèvement est plus ancien, corrige le mois ci-dessus.`:""}</p>
+        <button class="btn" type="submit">Ajouter aux charges</button><button class="btn ghost" type="button" data-crdone="${esc(g.k)}" data-ids="${esc(g.list.map(e=>e.id).join(","))}">Déjà terminé</button></form></div>`}).join("")}</div>`:""}
   <div class="card"><h2>Mois par mois</h2><p class="small muted" style="margin:4px 0 12px">Total des échéances prévues pour les 12 prochains mois.</p>
     <div class="projbars" style="grid-template-columns:repeat(13,1fr)">${months.map((k,i)=>`<div class="pb"><div class="pb-bars"><i class="pb-a" style="height:${byM[i]/maxM*100}%;background:var(--warn)"></i></div><span class="pb-v num">${Math.round(byM[i])}</span><span class="pb-m">${SH[+k.slice(5)-1].replace(".","")}</span></div>`).join("")}</div></div>
   <div class="card"><h2>En cours</h2>
@@ -1287,7 +1309,7 @@ main.addEventListener("click",async e=>{
   if(t.dataset.hide||t.dataset.unhide){const h=new Set(S.settings.hidden||[]);t.dataset.hide?h.add(t.dataset.hide):h.delete(t.dataset.unhide);
     await write(()=>S.db.doc("settings/main").update({hidden:[...h]}),t.dataset.hide?"Objectif supprimé":"Objectif remis");return}
   if(t.dataset.noprec){await write(()=>S.db.doc("settings/main").update({noPrec:true}),"Suggestion retirée");return}
-  if(t.dataset.crdone){const k=t.dataset.crdone;const l=(S.expRaw||[]).filter(e=>e.credit&&!e.planned&&crKey(e)===k);
+  if(t.dataset.crdone){const k=t.dataset.crdone,ids=new Set((t.dataset.ids||"").split(",").filter(Boolean));const l=(S.expRaw||[]).filter(e=>e.credit&&!e.planned&&(crKey(e)===k||ids.has(e.id)));
     for(const e of l)await write(()=>S.db.doc("expenses/"+e.id).update({planned:true,coveredBy:"terminé"}));toast("Noté comme terminé");return}
   if(t.dataset.pw){S.prevWho=t.dataset.pw;render();return}
   if(t.dataset.ef){S.expFilter=t.dataset.ef;render();return}
@@ -1330,7 +1352,8 @@ main.addEventListener("click",async e=>{
 });
 function updGoalMax(){const el=document.getElementById("gMax");if(!el)return;const d=document.getElementById("gDeadline").value,p=document.getElementById("gPayer").value,sv=parseFloat(document.getElementById("gSaved").value)||0;
   const mx=maxBy(d,p,null,sv);el.innerHTML=mx?`Au maximum d'ici ${mLabel(d).toLowerCase()} : <b>${eur(mx.tot,0)}</b> <button type="button" class="btn ghost small" id="gUseMax" data-v="${Math.floor(mx.tot/10)*10}">Utiliser</button>`:d?`<span style="color:var(--bad)">Choisis une date à partir de ${mLabel(baseM()).toLowerCase()}.</span>`:""}
-main.addEventListener("input",e=>{if(["gDeadline","gPayer","gSaved"].includes(e.target.id))updGoalMax()});
+main.addEventListener("input",e=>{if(["gDeadline","gPayer","gSaved"].includes(e.target.id))updGoalMax();
+  const f=e.target.closest&&e.target.closest("form.crAdd");if(f&&(e.target.name==="tot"||e.target.name==="first")){const p=f.querySelector(".crLeft");if(p)p.innerHTML=crLeftTxt(f.first.value,parseInt(f.tot.value,10),f.dataset.last)}});
 main.addEventListener("change",async e=>{
   if(["gDeadline","gPayer","gSaved"].includes(e.target.id)){updGoalMax();return}
   const t=e.target;const tr=t.closest("tr[data-id]");
@@ -1398,10 +1421,14 @@ main.addEventListener("submit",async e=>{
     if(await write(()=>S.db.collection("expenses").add({date,month:date.slice(0,7),label:val("eLbl").trim(),amount,cat:val("eCat"),payer:val("ePayer"),account:val("eAcc"),internal:false,source:"manuel"}),"Dépense ajoutée")){f.reset();document.getElementById("eDate").value=date}}
   if(f.id==="prevAdd"){const who=S.prevWho||S.me||"juliette";const amount=parseFloat(val("paAmt"))||0;
     await write(()=>S.db.collection("recurring").add({name:val("paName").trim(),amount,payer:who,cat:val("paCat"),account:val("paAcc"),day:(d=>d>=1&&d<=31?d:null)(parseInt(val("paDay"),10)),every:+val("paFreq")||1,anchor:+val("paFreq")>1?val("paAnchor"):null,...durFromValue(durFormValue("paDur"),val("paFrom")),active:true,variable:false,order:Date.now()}),"Ligne ajoutée")}
-  if(f.classList.contains("crAdd")){const amount=parseFloat(f.amt.value),n=parseInt(f.n.value,10);if(isNaN(amount)||!(n>0))return;const d=f.dataset;
-    await write(()=>S.db.collection("recurring").add({name:d.name,amount,payer:d.payer||"quentin",cat:"Crédits & dettes",account:d.acc,day:+d.day||null,every:1,match:[norm(d.m||d.name)],...durFromValue("r:"+n,baseM()),active:true,variable:false,order:Date.now()}),`${d.name} ajouté : ${n} fois`);
+  if(f.classList.contains("crAdd")){const amount=parseFloat(f.amt.value),tot=parseInt(f.tot.value,10),first=/^\d{4}-\d{2}$/.test(f.first.value)?f.first.value:null;if(isNaN(amount)||!(tot>0)||!first)return;const d=f.dataset;
+    const end=shiftM(first,tot-1),left=Math.max(0,tot-(monthsBetween(first,d.last)+1)),fa=+d.fa;
+    const ids=new Set((d.ids||"").split(",").filter(Boolean));
+    const ok=left<=0||await write(()=>S.db.collection("recurring").add({name:d.name,amount,payer:d.payer||"quentin",cat:"Crédits & dettes",account:d.acc,day:+d.day||null,every:1,match:[norm(d.m||d.name)],installments:tot,from:first,until:end,
+      ...(fa>0&&Math.abs(fa-amount)>0.005?{amounts:{[first]:fa}}:{}),active:true,variable:false,order:Date.now()}),`${d.name} : ${tot} fois, il en reste ${left} (dernier en ${mLabel(end).toLowerCase()})`);
     // les prélèvements déjà vus deviennent « prévus »
-    for(const e of (S.expRaw||[]).filter(e=>e.credit&&!e.planned&&merchant(e.label)===d.m&&Math.abs(+e.amount-amount)<1))await write(()=>S.db.doc("expenses/"+e.id).update({planned:true,coveredBy:d.name}));return}
+    if(ok)for(const e of (S.expRaw||[]).filter(e=>e.credit&&!e.planned&&(ids.has(e.id)||(merchant(e.label)===d.m&&Math.abs(+e.amount-amount)<1))))await write(()=>S.db.doc("expenses/"+e.id).update({planned:true,coveredBy:left>0?d.name:"terminé"}));
+    if(left<=0)toast(`${d.name} : déjà terminé`);return}
   if(f.id==="goalForm"){const target=parseFloat(val("gTarget"));if(isNaN(target))return;
     await write(()=>S.db.collection("goals").add({name:val("gName").trim(),target,saved:parseFloat(val("gSaved"))||0,deadline:val("gDeadline")||null,payer:val("gPayer"),place:val("gPlace").trim(),order:Date.now(),created:new Date().toISOString()}),"Objectif créé")}
   if(f.id==="planForm"){const m=parseFloat(val("pMargin"));const sp=parseFloat(val("pSplit"));if(isNaN(m)||isNaN(sp))return;
