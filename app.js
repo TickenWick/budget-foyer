@@ -875,7 +875,8 @@ function vDepenses(){
 const ownerOf=a=>a.owner||(a.kind==="joint"?"commun":"quentin");
 function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</span>`:b==="Boursorama"?`<span class="bank bo">BO</span>`:`<span class="bank re">R</span>`}
 // solde prévu en fin de mois civil : solde connu ce mois-ci moins les prélèvements encore à passer (plan de virements)
-function forecast(a){if(a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
+// carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
+function forecast(a){if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
   const up=x.ch.filter(c=>!c.done);return{end:+a.balance-up.reduce((s,c)=>s+c.amt,0),up}}
 function vComptes(){
   const md=monthData(S.month);
@@ -1113,8 +1114,13 @@ async function readFiles(files,fallback){
   return{groups,errs};
 }
 // prélèvements de charges fixes vus (relevé ou banque) et salaires reçus, gardés par mois
-async function recordSeen(groups){const by={};
-  for(const g of groups)for(const o of g.ops){if(!o.recId)continue;const k=o.date.slice(0,7);const cur=paidIn(k)[o.recId];
+// prélèvement pas reconnu par son libellé : charge du même compte, à 5 jours près de sa date, montant proche (une facture qui varie)
+function seenGuess(g,o,taken){if(o.recId||o.internal||!(o.amount>0)||!g.acc)return null;const k=o.date.slice(0,7),day=+o.date.slice(8);
+  const c=S.recurring.filter(r=>r.active&&r.account===g.acc&&r.day&&!taken.has(k+"/"+r.id)&&!paidIn(k)[r.id]&&(d=>d>0&&Math.abs(d-o.amount)<=Math.max(2,d*.15))(amtFor(r,k))&&Math.abs(+r.day-day)<=5);
+  return c.length===1?c[0].id:null}
+async function recordSeen(groups){const by={};const taken=new Set();
+  for(const g of groups)for(const o of g.ops)if(o.recId)taken.add(o.date.slice(0,7)+"/"+o.recId);
+  for(const g of groups)for(const o0 of g.ops){const gid=seenGuess(g,o0,taken);const o=gid?{...o0,recId:gid}:o0;if(gid)taken.add(o.date.slice(0,7)+"/"+gid);if(!o.recId)continue;const k=o.date.slice(0,7);const cur=paidIn(k)[o.recId];
     if(cur&&cur.d===o.date&&Math.abs(cur.a-o.amount)<0.005)continue;
     // plusieurs prélèvements de la même charge dans le mois (rare) : on additionne
     const prev=(by[k]&&by[k].paid[o.recId])||null;
@@ -1459,7 +1465,7 @@ function pp4xPlans(ops,today=new Date().toISOString().slice(0,10)){
     const left=4-s.list.length;if(left<=0)continue;
     if(days(last.d,today)>45)continue;            // plus rien depuis longtemps : déjà soldé ou abandonné
     const end=new Date(new Date(last.d).getTime()+left*30*864e5).toISOString().slice(0,7);
-    out.push({id:"pp4x-"+first.d.replace(/-/g,"")+"-"+Math.round(first.a*100),a:first.a,start:first.d,from:first.d.slice(0,7),until:end,day:+first.d.slice(8),paid:s.list.length,left,
+    out.push({id:"pp4x-"+first.d.replace(/-/g,"")+"-"+Math.round(first.a*100),a:first.a,dates:s.list.map(x=>x.d),start:first.d,from:first.d.slice(0,7),until:end,day:+first.d.slice(8),paid:s.list.length,left,
       name:buy?String(buy.n).replace(/\s+(s\.?a\.?r\.?l\.?|sas|sa|inc\.?|ltd|limited|bv|gmbh)\b\.?/ig,"").trim().slice(0,40):"",total:buy?Math.round(buy.a*100)/100:Math.round(first.a*4*100)/100})}
   return out}
 async function pp4xApply(plans){
@@ -1469,12 +1475,15 @@ async function pp4xApply(plans){
     // déjà saisi à la main : une ligne de crédit active du même montant
     if(S.recurring.some(r=>r.active&&!finished(r)&&isCredit(r)&&Math.abs((+r.amount||0)-p.a)<=0.05))continue;
     const rec={name:p.name?p.name+" (PayPal 4X)":"PayPal 4X",cat:"Crédits & dettes",amount:p.a,payer:S.me||"quentin",account:null,active:true,day:p.day,from:p.from,until:p.until,installments:4,match:["paypal"],auto:"paypal",note:`Achat de ${eur(p.total)} le ${p.start.split("-").reverse().join("/")}`,order:Date.now()+added.length};
-    try{await S.db.doc("recurring/"+p.id).set(rec);await S.db.doc(mineDoc()).update({ppSeen:{[p.id]:1}});added.push(rec)}catch(_){}}
+    try{await S.db.doc("recurring/"+p.id).set(rec);await S.db.doc(mineDoc()).update({ppSeen:{[p.id]:1}});added.push({...rec,id:p.id})}catch(_){}}
   return added}
 async function pp4xSync(links){const B=S.bank,out=[];
   for(const l of links){B.busy="Lecture : PayPal (paiements en 4 fois)…";render();
     try{const r=await bankCall("sync",{id:l.id,from:new Date(Date.now()-(l.last_sync?150:365)*864e5).toISOString().slice(0,10)});l.last_sync=new Date().toISOString();
-      out.push(...await pp4xApply(pp4xPlans(r.ops||[])))}
+      const plans=pp4xPlans(r.ops||[]);out.push(...await pp4xApply(plans));
+      // échéances vues chez PayPal : la ligne du Prévisionnel est cochée « passée » pour ce mois
+      const seenOps=[];for(const p of plans)for(const d of p.dates||[]){if(S.recurring.some(x=>x.id===p.id)||out.some(x=>x.id===p.id))seenOps.push({recId:p.id,date:d,amount:p.a})}
+      if(seenOps.length)await recordSeen([{acc:null,ops:seenOps}])}
     catch(e){B.err=(B.err?B.err+" · ":"")+"PayPal : "+e.message}}
   if(out.length){const m=`PayPal : ${out.length} paiement${out.length>1?"s":""} en 4 fois ajouté${out.length>1?"s":""} au Prévisionnel (${out.map(r=>r.name==="PayPal 4X"?eur(r.amount)+" par mois":r.name.replace(" (PayPal 4X)","")).join(", ")}).`;toast(m);B.msg=m}
   return out}
@@ -1543,7 +1552,9 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
   const groups=[],errs=[];S._learn=learnedCats();
   for(const l of ready){B.busy=`Lecture : ${l.aspsp_name}${l.label?" · "+l.label:""}…`;render();
     // depuis la dernière synchro (avec 10 jours de recouvrement : les doublons sont écartés), sinon 90 jours
-    const from=new Date(l.last_sync?Math.min(Date.now()-10*864e5,new Date(l.last_sync)-10*864e5):Date.now()-90*864e5).toISOString().slice(0,10);
+    // et toujours depuis le début du mois (moins quelques jours) : chaque prélèvement du mois est revu, les doublons sont écartés
+    const som=new Date(CUR+"-01T00:00:00");som.setDate(som.getDate()-5);
+    const from=new Date(l.last_sync?Math.min(Date.now()-10*864e5,new Date(l.last_sync)-10*864e5,som.getTime()):Date.now()-90*864e5).toISOString().slice(0,10);
     try{const r=await bankCall("sync",{id:l.id,from});const acc=S.accounts.find(a=>a.id===l.account_id);
       const ops=r.ops||[];const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
       groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
@@ -1558,7 +1569,7 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
   if(auto){const r=await doImport({groups,errs:[]});if(r.n)toast(`Banque : ${r.n} nouvelle${r.n>1?"s":""} opération${r.n>1?"s":""} importée${r.n>1?"s":""}`);B.msg=`Synchro automatique : ${r.n?r.n+" nouvelle"+(r.n>1?"s":"")+" opération"+(r.n>1?"s":""):"rien de nouveau"}.`;render();return}
   S.import={groups,errs:[]};
   if(!S.reviewImport){S.importing=2;render();S.importDone=await doImport(S.import);S.import=null}
-  else await recordSeen(groups.map(g=>({...g,ops:g.ops.filter(o=>o.dup||o.rec)})));
+  else await recordSeen(groups);
   S.importing=false;render();(document.getElementById("impGo")||document.getElementById("impClose"))?.scrollIntoView({block:"nearest"})}
 main.addEventListener("click",async e=>{const t=e.target.closest("button");if(!t||!bankOn())return;
   if(t.id==="bkAdd"){S.bank.pick=!S.bank.pick;S.bank.err="";render();
