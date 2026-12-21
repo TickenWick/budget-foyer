@@ -113,7 +113,7 @@ function plan(k,opt={}){
     let ch=S.recurring.filter(r=>r.active&&r.account===a.id&&amtFor(r,k)>0).map(r=>{
       const amt=amtFor(r,k), q=r.payer==="commun"?amt*sq:r.payer==="quentin"?amt:0, j=amt-q;
       const cs=isCur?chargeStatus(r,k):null;return{id:r.id,name:r.name,amt,q,j,day:r.day?+r.day:null,payer:r.payer,done:isCur&&(cs&&(cs.st==="ok"||cs.st==="diff")?true:cs&&cs.st==="late"?false:!!(r.day&&+r.day<today))}});
-    if(a.deferredCard&&(!a.deferredUntil||shiftM(k,-1)<=a.deferredUntil)){const pk=shiftM(k,-1);const bc=budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
+    if(a.deferredCard&&(!a.deferredUntil||shiftM(k,-1)<=a.deferredUntil)){const pk=shiftM(k,-1);const bc=pk===a.deferredUntil?new Set():budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
       if(ce.length){const amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
         ch.push({id:"carte",name:`Carte différée (achats de ${mLabel(pk).toLowerCase()})`,amt,q,j:amt-q,day:1,payer:"quentin",done:isCur&&1<today})}}
     ch.sort((x,y)=>(x.day||32)-(y.day||32));
@@ -335,23 +335,30 @@ function goalCard(A,sk){
 }
 /* ---------- sortie du débit différé ---------- */
 // cartes encore en différé : achats moyens par mois (ce qui sera payé deux fois le mois de la bascule)
-function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i));
-  const avg=list=>{const v=last3.map(k=>list.filter(e=>e.month===k).reduce((s,e)=>s+(+e.amount||0),0)).filter(x=>x>0);return v.length?v.reduce((s,x)=>s+x,0)/v.length:0};
+function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i)),sq=S.settings.splitQ??.5,bc=budgetCats(CUR);
+  // moyenne mensuelle (mois avec des achats) : total, courses, communes, part de chacun
+  const avg=list=>{const ms=last3.map(k=>list.filter(e=>e.month===k)).filter(l=>l.length),n=ms.length||1,sum=f=>ms.reduce((s,l)=>s+l.reduce((t,e)=>t+f(e),0),0)/n,A=e=>+e.amount||0;
+    const q=sum(e=>e.payer==="commun"?A(e)*sq:e.payer==="quentin"?A(e):0),tot=sum(A);
+    return{avg:tot,q,j:tot-q,courses:sum(e=>bc.has(e.cat)?A(e):0),commun:sum(e=>e.payer==="commun"?A(e):0),moi:sum(e=>e.payer===(S.me||"quentin")?A(e):0),autre:sum(e=>e.payer===OTHER()?A(e):0)}};
   for(const a of S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me))){if(a.deferredUntil&&a.deferredUntil<shiftM(CUR,-1))continue;
-    out.push({k:"acc",id:a.id,name:a.name,avg:avg(S.expenses.filter(e=>e.account===a.id&&!e.internal)),until:a.deferredUntil||null})}
-  const ax=S.expenses.filter(e=>e.amex),au=(S.mine&&S.mine.amexUntil)||S.settings.amexUntil||null;
-  if(ax.length&&!(au&&au<shiftM(CUR,-1)))out.push({k:"amex",id:"amex",name:"American Express",avg:avg(ax),until:au});
+    out.push({k:"acc",id:a.id,name:a.name,...avg(S.expenses.filter(e=>e.account===a.id&&!e.internal)),until:a.deferredUntil||null})}
+  // Amex : plus rien de prélevé depuis 45 jours = carte déjà arrêtée
+  const ax=S.expenses.filter(e=>e.amex),au=(S.mine&&S.mine.amexUntil)||S.settings.amexUntil||null,lastAx=ax.reduce((m,e)=>e.date>m?e.date:m,"");
+  const recent=lastAx&&(Date.now()-new Date(lastAx+"T12:00:00"))<45*864e5;
+  if(ax.length&&recent&&!(au&&au<shiftM(CUR,-1)))out.push({k:"amex",id:"amex",name:"American Express",...avg(ax),until:au});
   return out}
 function vDiffere(){const src=deferredSources();if(!src.length)return "";
-  const tot=Math.ceil(src.filter(x=>!x.until).reduce((s,x)=>s+x.avg,0)/10)*10, gid="sortie-differe-"+(S.me||"quentin"), g=S.goals.find(x=>x.id===gid);
+  const me=S.me||"quentin",live=src.filter(x=>!x.until),mine=live.reduce((s,x)=>s+(me==="quentin"?x.q:x.j),0),theirs=live.reduce((s,x)=>s+(me==="quentin"?x.j:x.q),0);
+  const tot=Math.ceil(mine/10)*10,tot2=Math.ceil(theirs/10)*10,who=PAYERS[OTHER()],
+    det=x=>[x.courses>=1?`${eur(x.courses,0)} de courses`:"",x.commun-x.courses>=1?`${eur(x.commun-Math.min(x.courses,x.commun),0)} d'autres dépenses communes`:"",x.moi>=1?`${eur(x.moi,0)} à toi`:"",x.autre>=1?`${eur(x.autre,0)} de ${who}`:""].filter(Boolean).join(", "), gid="sortie-differe-"+(S.me||"quentin"), g=S.goals.find(x=>x.id===gid);
   const subs=S.recurring.filter(r=>r.active&&!finished(r)&&src.some(x=>x.k==="acc"&&x.id===r.account));
   const amexRec=S.recurring.filter(r=>r.active&&isAmex(norm(r.name)));
   const nx=m=>MN[+shiftM(m,1).slice(5)-1].toLowerCase();
   return `<div class="card"><h2>Arrêter le débit différé</h2>
     <p class="small muted" style="margin:6px 0 10px">Le mois où une carte passe au débit immédiat, tu paies deux fois : les achats du mois d'avant, prélevés en différé, et ceux du mois en cours. Il faut le prévoir pour ne pas finir à découvert.</p>
-    <div class="rows small">${src.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><div class="muted">${x.until?`débit immédiat à partir de ${MN[+shiftM(x.until,1).slice(5)-1].toLowerCase()} : dernier prélèvement différé début ${nx(x.until)}`:`environ ${eur(x.avg,0)} d'achats par mois`}</div></span>
+    <div class="rows small">${src.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><div class="muted">${x.until?`débit immédiat à partir de ${MN[+shiftM(x.until,1).slice(5)-1].toLowerCase()} : dernier prélèvement différé début ${nx(x.until)}`:`environ ${eur(x.avg,0)} d'achats par mois${det(x)?` : ${det(x)}`:""}`}</div></span>
       ${x.until?`<span class="pill good">en cours d'arrêt</span>`:`<button class="btn small" data-defend="${esc(x.id)}">C'est fait</button>`}</div>`).join("")}</div>
-    ${tot>0?`<div class="alert" style="--ac:var(--accent);margin-top:12px"><span>Le mois de la bascule : environ <b>${eur(tot,0)}</b> de plus à payer. ${g?`Objectif « ${esc(g.name)} » : ${eur(+g.saved||0,0)} mis de côté sur ${eur(+g.target||0,0)}.`:`Mets-les de côté en 3 mois : <b>${eur(Math.ceil(tot/3),0)}</b> par mois. <button class="btn small primary" data-defgoal="${tot}" style="margin-left:4px">Créer l'objectif</button>`}</span></div>`:""}
+    ${tot>0?`<div class="alert" style="--ac:var(--accent);margin-top:12px"><span>Le mois de la bascule : environ <b>${eur(tot,0)}</b> de plus pour toi${tot2>0?`, et <b>${eur(tot2,0)}</b> pour ${who} (sa part des courses et des dépenses communes, et ses propres achats sur ta carte) : préviens-${OTHER()==="juliette"?"la":"le"} pour qu'${OTHER()==="juliette"?"elle":"il"} les mette de côté aussi ou te les rembourse ce mois-là`:" à payer"}. ${g?`Objectif « ${esc(g.name)} » : ${eur(+g.saved||0,0)} mis de côté sur ${eur(+g.target||0,0)}.`:`Mets-les de côté en 3 mois : <b>${eur(Math.ceil(tot/3),0)}</b> par mois. <button class="btn small primary" data-defgoal="${tot}" style="margin-left:4px">Créer l'objectif</button>`}</span></div>`:""}
     ${amexRec.length?`<div class="alert" style="--ac:var(--warn);margin-top:10px"><span>« ${esc(amexRec[0].name)} » est enregistrée comme charge fixe, alors que ce sont les achats du mois d'avant : ils sont désormais comptés dans tes dépenses. <button class="btn small" data-defamexrec="${esc(amexRec[0].id)}" style="margin-left:4px">Retirer la charge</button></span></div>`:""}
     <details class="pdet" style="margin-top:10px"><summary class="small"><b>Les étapes</b></summary><div class="rows small" style="margin-top:6px">
       <div>1. Mets de côté le montant ci-dessus avant de changer quoi que ce soit.</div>
