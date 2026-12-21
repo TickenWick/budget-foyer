@@ -124,8 +124,10 @@ function plan(k,opt={}){
       const amt=amtFor(r,k), q=r.payer==="commun"?amt*sq:r.payer==="quentin"?amt:0, j=amt-q;
       const cs=isCur?chargeStatus(r,k):null;return{id:r.id,name:r.name,amt,q,j,day:r.day?+r.day:null,payer:r.payer,done:isCur&&(cs&&(cs.st==="ok"||cs.st==="diff")?true:cs&&cs.st==="late"?false:!!(r.day&&+r.day<today))}});
     if(a.deferredCard){const pk=shiftM(k,-1);const bc=a.deferredUntil&&pk>=a.deferredUntil?new Set():budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
-      if(ce.length){const amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
-        ch.push({id:"carte",name:`Carte différée (achats de ${mLabel(pk).toLowerCase()})`,amt,q,j:amt-q,day:1,payer:"quentin",done:isCur&&1<today})}}
+      if(ce.length){let amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
+        // mois d'achats pas fini : on prévoit ce qu'il coûtera à la fin, pas seulement ce qui est déjà passé
+        if(pk===CUR){const d=cardDebit(a,k),est=d.v-d.c;if(est>amt){q=q*est/amt;amt=est}}
+        ch.push({id:"carte",name:`Carte différée (achats de ${mLabel(pk).toLowerCase()}${pk===CUR?", estimés":""})`,amt,q,j:amt-q,day:1,payer:"quentin",done:isCur&&1<today})}}
     ch.sort((x,y)=>(x.day||32)-(y.day||32));
     const need=ch.reduce((s,c)=>s+c.amt,0), up=ch.filter(c=>!c.done), rest=up.reduce((s,c)=>s+c.amt,0);
     const qUp=up.reduce((s,c)=>s+c.q,0), jUp=up.reduce((s,c)=>s+c.j,0);
@@ -757,6 +759,17 @@ function dues(k,W,opt={}){
   const tot=rows.reduce((s,r)=>s+r.v,0), sav=opt.noGoals?0:goalsFor(k,W);
   return{sal,rows,salNeed,loose,tot,sav,rest:revFor(k,W)-tot-salNeed-loose-sav};
 }
+// prélèvement d'une carte à débit différé au mois k : les achats du mois d'avant (réels, ou estimés s'il n'est pas fini)
+function cardDebit(a,k){const pk=shiftM(k,-1);if(a.deferredUntil&&pk>=a.deferredUntil)return{v:0,est:false,c:0};
+  const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)),bc=budgetCats(k),A=e=>+e.amount||0;
+  const of=m=>L.filter(e=>e.date.slice(0,7)===m),sum=l=>l.reduce((t,e)=>t+A(e),0),cs=l=>l.filter(e=>bc.has(e.cat)).reduce((t,e)=>t+A(e),0);
+  const past=[1,2,3].map(i=>of(shiftM(CUR,-i))).filter(l=>l.length),avg=past.length?past.reduce((t,l)=>t+sum(l),0)/past.length:0,avgC=past.length?past.reduce((t,l)=>t+cs(l),0)/past.length:0;
+  if(pk<CUR){const l=of(pk);return{v:sum(l),est:false,c:cs(l)}}
+  if(pk===CUR){const l=of(CUR),d=now.getDate(),dim=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),so=sum(l);
+    const v=d>=dim?so:Math.max(so,d>=7?so/d*dim:avg);return{v,est:d<dim,so,c:so?cs(l)*v/so:avgC}}
+  return{v:avg,est:true,c:avgC}}
+function cardRows(see,cells,only){const cards=S.accounts.filter(a=>a.deferredCard&&see(ownerOf(a)==="juliette"?"j":"q")&&(!only||ownerOf(a)===only));if(!cards.length)return "";
+  return `<tr class="sec"><td colspan="6" style="padding-top:16px"><span class="pill" style="font-size:13px">Cartes à débit différé</span></td></tr>`+cards.map(a=>`<tr><td>${esc(a.name)}<div class="small muted">achats du mois d'avant (≈ : estimé)</div></td>${cells(k=>{const d=cardDebit(a,k);return d.v?`${d.est?"≈ ":""}${eur(d.v,0)}${d.c>=1?`<div class="small muted">dont courses ${eur(d.c,0)}</div>`:""}${d.est&&d.so?`<div class="small muted">${eur(d.so,0)} déjà</div>`:""}`:"—"})}<td></td></tr>`).join("")}
 function vPrevAll(){
   const ks=[0,1,2,3].map(i=>shiftM(CUR,i)), sq=S.settings.splitQ??.5;
   const pc=S.prevCol??(now.getDate()>=20?1:0), col=i=>`pcol${i===pc?" on":""}`;
@@ -792,6 +805,7 @@ function vPrevAll(){
       <tr><td><b>Total Juliette</b></td>${cells(k=>`<b>${eur(tot(J,k))}</b>`)}<td></td></tr>`:""}
       ${seeW("q")?`${sec("Charges de Quentin","q")}${lines(Q)}
       <tr><td><b>Total Quentin</b></td>${cells(k=>`<b>${eur(tot(Q,k))}</b>`)}<td></td></tr>`:""}
+      ${cardRows(W=>seeW(W),cells)}
       ${seeW("q")?pay("q","Quentin"):""}
       ${seeW("j")?pay("j","Juliette"):""}
     </tbody></table></div></div>`;
@@ -826,7 +840,9 @@ function vPrev(){
         <tr><td>Part de Juliette<div class="small muted">${100-Math.round(sq*100)} %</div></td>${ks.map((k,i)=>`<td class="amt ${col(i)}">${eur(partJ(k))}</td>`).join("")}<td></td></tr>`})():`<tr><td><b>Charges perso</b></td>${ks.map((k,i)=>`<td class="amt ${col(i)}"><b>${eur(perso(k))}</b></td>`).join("")}<td></td></tr>
       <tr><td><b>Total dépenses fixes</b></td>${ks.map((k,i)=>`<td class="amt ${col(i)}"><b>${eur(perso(k)+contrib(k))}</b></td>`).join("")}<td></td></tr>
       <tr><td><b>Revenus prévisionnels</b></td>${ks.map((k,i)=>`<td class="amt ${col(i)}"><input class="inl" data-pr="${k}" type="number" step="0.01" inputmode="decimal" value="${revSet(k,W)?rev(k):""}" placeholder="à saisir" aria-label="Revenus ${mLabel(k)}"></td>`).join("")}<td></td></tr>
-      <tr><td><b>Restant</b></td>${ks.map((k,i)=>{const v=rev(k)-perso(k)-contrib(k);return `<td class="amt ${col(i)}" style="color:var(--${v<0?"bad":"good"})"><b>${eur(v)}</b></td>`}).join("")}<td></td></tr>`}
+      <tr><td><b>Restant</b></td>${ks.map((k,i)=>{const v=rev(k)-perso(k)-contrib(k);return `<td class="amt ${col(i)}" style="color:var(--${v<0?"bad":"good"})"><b>${eur(v)}</b></td>`}).join("")}<td></td></tr>
+      ${(()=>{const cards=S.accounts.filter(a=>a.deferredCard&&ownerOf(a)===who);if(!cards.length)return "";const cv=k=>cards.reduce((t,a)=>{const d=cardDebit(a,k);return t+d.v-d.c},0);
+        return cardRows(()=>true,f=>ks.map((k,i)=>`<td class="amt ${col(i)}">${f(k)}</td>`).join(""),who)+`<tr><td><b>Restant après la carte</b><div class="small muted">hors courses (déjà dans le budget Courses)</div></td>${ks.map((k,i)=>{const v=rev(k)-perso(k)-contrib(k)-cv(k);return `<td class="amt ${col(i)}" style="color:var(--${v<0?"bad":"good"})"><b>${eur(v)}</b></td>`}).join("")}<td></td></tr>`})()}`}
     </tbody></table></div>
     <form class="form" id="prevAdd" style="margin-top:14px">
       <label>Nouvelle ligne<input id="paName" required placeholder="Matelas"></label>
