@@ -362,6 +362,24 @@ function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i)),sq=
   const recent=lastAx&&(Date.now()-new Date(lastAx+"T12:00:00"))<45*864e5&&new Set(ax.filter(e=>last3.concat(CUR).includes(e.month)).map(e=>e.month)).size>=2;
   if(ax.length&&recent&&!(au&&au<shiftM(CUR,-1)))out.push({k:"amex",id:"amex",name:"American Express",...avg(ax),until:au});
   return out}
+// zéro découvert, puis épargne au maximum : conseils tirés des comptes
+function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="joint"&&(!PRIV()||ownerOf(a)===S.me));
+  const bad=accs.filter(a=>(a.balance!=null&&a.balance<0)||((f=>f&&f.end<0)(forecast(a))));
+  const ms=[1,2,3].map(i=>shiftM(CUR,-i)),spend=accs.map(a=>({a,v:ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&!e.internal&&!e.amex).reduce((s,e)=>s+(+e.amount||0),0)).reduce((s,x)=>s+x,0)/3})).filter(x=>x.v>=20).sort((x,y)=>y.v-x.v);
+  const mg=+(S.settings.margin??50),adv=marginAdvice(),pk=baseM(),pl=plan(pk);
+  const W=PRIV()?MYW():null,sends=pl.accs.filter(x=>x.toSend>0&&(!PRIV()||ownerOf(x.a)===S.me||ownerOf(x.a)==="commun"));
+  const left=[1,2,3].map(i=>monthData(shiftM(CUR,-i))).map(md=>W?md["reste"+W.toUpperCase()]:md.resteQ+md.resteJ).filter(x=>isFinite(x));
+  const avgLeft=left.length?left.reduce((s,x)=>s+x,0)/left.length:0,save=Math.max(0,Math.floor(avgLeft*.8/10)*10);
+  if(!bad.length&&!spend.length&&!sends.length)return "";let n=0;
+  return `<div class="card"><h2>Zéro découvert, épargne au maximum</h2>
+    <p class="small muted" style="margin:6px 0 10px">${bad.length?`${bad.map(a=>esc(a.name)).join(" et ")} ${bad.length>1?"sont":"est"} ou ${bad.length>1?"seront":"sera"} à découvert ce mois-ci. Touche « Pourquoi ? » sous l'alerte de l'Aperçu pour le détail. Voici comment l'éviter :`:"Pas de découvert en vue. Pour que ça dure et pour épargner le plus possible :"}</p>
+    <div class="rows small" style="gap:10px">
+      ${spend.length>1?`<div><b>${++n}. Un seul compte pour le quotidien.</b> Tu paies des achats avec ${spend.length} comptes (${spend.map(x=>`${esc(x.a.name)} ~${eur(x.v,0)}/mois`).join(", ")}). Garde une seule carte pour les courses, l'essence et les loisirs, et laisse les autres comptes aux prélèvements : chacun reçoit alors juste ce qu'il faut, et rien ne vient le vider.</div>`:spend.length?`<div><b>${++n}. Le compte du quotidien.</b> ${esc(spend[0].a.name)} paie environ ${eur(spend[0].v,0)} d'achats par mois : ne lui rattache plus de prélèvements, ou fais-lui venir ce montant en plus.</div>`:""}
+      ${adv>mg?`<div><b>${++n}. Une marge à la hauteur.</b> La marge de sécurité est de ${eur(mg,0)} par compte, mais jusqu'à ${eur(adv,0)} d'achats passent chaque mois sur un compte à prélèvements. <button class="btn small" data-setmargin="${adv}">Passer la marge à ${eur(adv,0)}</button></div>`:""}
+      ${sends.length?`<div><b>${++n}. Des virements permanents le lendemain de la paie.</b> Programme-les une fois dans ta banque, et plus rien n'est oublié : ${sends.map(x=>`${esc(x.a.name)} ${eur(Math.ceil(x.toSend/10)*10,0)}`).join(", ")} (montants du Plan pour ${mLabel(pk).toLowerCase()}).</div>`:""}
+      <div><b>${++n}. Les prélèvements regroupés juste après la paie.</b> Demande aux organismes (loyer, assurances, crédits) de prélever entre le 1er et le 10 : l'argent est là quand ils passent.</div>
+      ${save>0?`<div><b>${++n}. Épargne automatique.</b> Ces derniers mois, il te restait en moyenne ${eur(avgLeft,0)} à la fin du mois. Mets-en ${eur(save,0)} de côté par virement permanent dès la paie, et pas « ce qui reste » à la fin.</div>`:`<div><b>${++n}. Épargne.</b> Une fois les découverts finis, mets de côté dès la paie, même 50 €, par virement permanent : c'est ce qui marche le mieux.</div>`}
+    </div></div>`}
 function vDiffere(){const src=deferredSources();if(!src.length)return "";
   const me=S.me||"quentin",live=src.filter(x=>!x.until),mine=live.reduce((s,x)=>s+(me==="quentin"?x.q:x.j),0),theirs=live.reduce((s,x)=>s+(me==="quentin"?x.j:x.q),0);
   const tot=Math.ceil(mine/10)*10,tot2=Math.ceil(theirs/10)*10,who=PAYERS[OTHER()],
@@ -408,7 +426,7 @@ function vAnalyse(){
           `<span class="muted">${r.editable&&sk==="f"?`Objectif <input class="inl tgt" type="number" step="5" inputmode="decimal" data-tgt="${r.k}" value="${Math.round(r.tgt)}" aria-label="Objectif ${esc(r.t)}"> € par mois`:`Objectif ${eur(tS,0)} par mois`}</span>
           ${r.gain[sk]>0.5?`<span style="color:var(--good)"><b>+${eur(r.gain[sk],0)}</b> d'épargne</span>`:r.k==="courses"?`<span style="color:var(--good)">dans le budget</span>`:""}`}</div>
         <div class="cut-x"><details class="cutdet"><summary class="small"><span class="edit">voir le détail</span></summary>${detList(r,sk,sq,n)}</details></div></div>`}).join("")}</div>`};
-  return `${vDiffere()}
+  return `${vZero()}${vDiffere()}
   <div class="head"><div class="small muted">${months.length?`Dépenses réelles sur ${n} mois de relevés : ${months.map(m=>mLabel(m).toLowerCase()).join(", ")}`:"Pas encore de mois complet importé"}</div>${seg}</div>
   <div class="kpis">
     <div class="kpi"><span class="label">Dépenses courantes</span><span class="v">${eur(courTot,0)}</span><span class="small muted">par mois, pour info (non déduit)</span></div>
@@ -542,7 +560,9 @@ async function fixAmex(){if(!S.db)return;
       try{await S.db.doc("expenses/"+e.id).update({credit:false,internal:true,planned:false,coveredBy:null,cat:"Autres"})}catch(_){}}
     else if(acc&&REPAY.test(n)&&!e.planned&&(!e.credit||e.coveredBy==="Paiement en plusieurs fois"||e.coveredBy==null)){const r=matchRecurring(e.label,acc,{amount:+e.amount,date:e.date});if(r&&isCredit(r)){amexFixed.add(e.id);
       try{await S.db.doc("expenses/"+e.id).update({credit:true,internal:true,planned:true,coveredBy:r.name,cat:"Crédits & dettes"});
-        const k=e.date.slice(0,7);if(!paidIn(k)[r.id]){const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:{d:e.date,a:+e.amount,acc:e.account,...ow}}})}}catch(_){}}}}
+        const k=e.date.slice(0,7),pd=paidIn(k)[r.id],other=r.account&&r.account!==e.account;
+        // le même argent que le virement : la charge garde son montant (104 €) et son compte, une seule fois
+        if(!pd||(other&&pd.acc===e.account)){const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:other?{d:e.date,a:amtFor(r,k)||+e.amount,acc:r.account,via:e.account,...ow}:{d:e.date,a:+e.amount,acc:e.account,...ow}}})}}catch(_){}}}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
   const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
   if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
@@ -814,8 +834,8 @@ function alerts(md){
     const late=cs.filter(([,c])=>c.st==="late"),diff=cs.filter(([,c])=>c.st==="diff");
     if(late.length)out.push(["warn",`<b>Prélèvement${late.length>1?"s":""} pas encore vu${late.length>1?"s":""}</b> en ${MN[+CUR.slice(5)-1].toLowerCase()} : ${late.map(([r])=>`${esc(r.name)} (prévu le ${+r.day} ${MN[+CUR.slice(5)-1].toLowerCase()}${(S.accounts.find(a=>a.id===r.account)||{}).name?`, ${esc(S.accounts.find(a=>a.id===r.account).name)}`:""})`).join(", ")}. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
     if(diff.length)out.push(["warn",`<b>Montant prélevé différent</b> : ${diff.map(([r,c])=>{const h=seenHist(r).slice(1);return `${esc(r.name)} ${eur(c.a)} au lieu de ${eur(c.due)}${h.length?` (avant : ${h.map(x=>eur(x.a)).join(", ")})`:""} <button class="btn small" data-recamt="${esc(r.id)}|${c.a}">Passer à ${eur(c.a)}</button>`}).join(" · ")}. Si c'est le nouveau montant, mets la charge à jour. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
-    for(const a of S.accounts.filter(a=>a.kind!=="joint")){const f=forecast(a);if(f&&f.end<0)out.push(["bad",`<b>${esc(a.name)} : découvert prévu</b> d'ici la fin ${MN[+CUR.slice(5)-1].toLowerCase()}, ${eur(f.end)} après ${f.up.map(c=>`${esc(c.name)}${c.day?` le ${c.day}`:""}`).join(", ")}.`])}}
-  for(const a of S.accounts){if(a.balance!=null&&a.balance<0)out.push(["bad",`<b>${esc(a.name)} à découvert</b> : ${eur(a.balance)}.`])}
+    for(const a of S.accounts.filter(a=>a.kind!=="joint")){const f=forecast(a);if(f&&f.end<0)out.push(["bad",`<b>${esc(a.name)} : découvert prévu</b> d'ici la fin ${MN[+CUR.slice(5)-1].toLowerCase()}, ${eur(f.end)} après ${f.up.map(c=>`${esc(c.name)}${c.day?` le ${c.day}`:""}`).join(", ")}.${whyBox(a)}`])}}
+  for(const a of S.accounts){if(a.balance!=null&&a.balance<0){const f=forecast(a);out.push(["bad",`<b>${esc(a.name)} à découvert</b> : ${eur(a.balance)}.${f&&f.end<0?"":whyBox(a)}`])}}
   // hausses de prix vs 6 mois avant
   const refK=Object.keys(S.months).filter(k=>k<=shiftM(md.k,-4)&&S.months[k].items).sort().pop();
   if(refK&&md.source==="live"){const ref=S.months[refK].items||[];const ups=[];
@@ -980,6 +1000,30 @@ function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</s
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
 function forecast(a){if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
   const up=x.ch.filter(c=>!c.done);return{end:+a.balance-up.reduce((s,c)=>s+c.amt,0),up}}
+// pourquoi ce compte est (ou sera) à découvert : ce qui est sorti en plus de ce que le plan prévoyait
+function overdraftWhy(a){const k=CUR,out=[],nm=id=>(S.recurring.find(r=>r.id===id)||{}).name||"?";
+  const exp=S.expenses.filter(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===k);
+  const v=exp.filter(e=>!e.internal&&!e.amex);const vt=v.reduce((s,e)=>s+(+e.amount||0),0);
+  if(vt>=1){const top=Object.entries(v.reduce((m,e)=>{const c=e.cat||"Autres";m[c]=(m[c]||0)+(+e.amount||0);return m},{})).sort((x,y)=>y[1]-x[1]).slice(0,3);
+    out.push({t:`Dépenses du quotidien payées avec ce compte (${top.map(([c,x])=>`${esc(c)} ${eur(x,0)}`).join(", ")}) : le plan ne fait venir que l'argent des charges fixes et ${eur(+(S.settings.margin??50),0)} de marge.`,a:vt,fix:"spend"})}
+  const paid=Object.entries(paidIn(k)).filter(([,p])=>p.acc===a.id);
+  const moved=paid.filter(([id])=>{const r=S.recurring.find(x=>x.id===id);return r&&r.account&&r.account!==a.id});
+  if(moved.length)out.push({t:`Charges prévues sur un autre compte mais prélevées ici : ${moved.map(([id,p])=>`${esc(nm(id))} ${eur(p.a,0)}`).join(", ")}.`,a:moved.reduce((s,[,p])=>s+p.a,0),fix:"moved"});
+  const more=paid.map(([id,p])=>{const r=S.recurring.find(x=>x.id===id);const due=r?amtFor(r,k):0;return[id,p.a-due,r]}).filter(([,d,r])=>r&&!r.variable&&d>0.5&&r.account===a.id);
+  if(more.length)out.push({t:`Charges plus chères que prévu : ${more.map(([id,d])=>`${esc(nm(id))} +${eur(d,0)}`).join(", ")}.`,a:more.reduce((s,[,d])=>s+d,0),fix:"more"});
+  const cr=exp.filter(e=>e.credit&&!e.planned);if(cr.length)out.push({t:`Échéances qui ne sont pas dans tes charges : ${cr.map(e=>`${esc(merchant(e.label))} ${eur(+e.amount,0)}`).join(", ")}.`,a:cr.reduce((s,e)=>s+(+e.amount||0),0),fix:"credits"});
+  const bm=baseM(),miss=["q","j"].filter(W=>seeW(W)&&!revSet(shiftM(k,0),W)&&(ownerOf(a)==="commun"||(ownerOf(a)==="juliette")===(W==="j")));
+  if(!out.some(x=>x.a>=1)){const pa=plan(CUR).accs.find(x=>x.a.id===a.id);if(pa&&pa.toSend>0)out.push({t:`Le Plan de ${mLabel(CUR).toLowerCase()} prévoyait d'y virer ${eur(pa.toSend,0)} : vérifie que ce virement a été fait en entier, et à temps (avant les prélèvements).`,a:0,fix:"send"})}
+  if(miss.length)out.push({t:`Revenu de ${mLabel(k).toLowerCase()} pas saisi : sans lui, le plan de virements ne peut pas être juste.`,a:0,fix:"rev"});
+  return out}
+function whyBox(a){const w=overdraftWhy(a);const sum=w.reduce((s,x)=>s+x.a,0);
+  return `<details class="why"><summary>Pourquoi ?</summary><div class="rows small" style="margin-top:6px">${w.length?w.map(x=>`<div>• ${x.t}${x.a>=1?` <b class="amt">${eur(x.a,0)}</b>`:""}</div>`).join(""):`<div>Rien d'anormal vu ce mois-ci sur ce compte : le virement prévu dans le Plan n'a sans doute pas été fait en entier, ou un prélèvement n'a pas été importé.</div>`}
+    ${sum>=1?`<div class="muted">Au total ${eur(sum,0)} sont sortis de ce compte en plus de ce que le Plan prévoyait.</div>`:""}
+    <div><button class="btn small" data-go="analyse">Comment l'éviter</button></div></div></details>`}
+// marge conseillée : ce qui part en plus des charges, en moyenne, sur les comptes à découvert ces 3 derniers mois
+function marginAdvice(){const ms=[1,2,3].map(i=>shiftM(CUR,-i)),accs=S.accounts.filter(a=>!a.deferredCard&&(!PRIV()||ownerOf(a)!=="juliette"||S.me==="juliette"));
+  let worst=0;for(const a of accs){const per=ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&!e.internal&&!e.amex).reduce((s,e)=>s+(+e.amount||0),0));const avg=per.reduce((s,x)=>s+x,0)/ms.length;worst=Math.max(worst,avg)}
+  return Math.ceil(worst/10)*10}
 // quitter une banque : ce qui passe encore par ce compte, et la marche à suivre
 function leaveBox(a){if(PRIV()&&ownerOf(a)!==S.me&&ownerOf(a)!=="commun")return "";
   const rec=S.recurring.filter(r=>r.active&&!r.budget&&r.account===a.id&&!finished(r));
@@ -1274,6 +1318,8 @@ async function recordSeen(groups){const by={};const taken=new Set();
     const prev2=(by[k]&&by[k].paid[o.recId])||null;
     // « o » : à qui est la charge (une charge perso est rangée dans la fiche privée du mois)
     const rp=(S.recurring.find(r=>r.id===o.recId)||{}).payer,ow=rp&&rp!=="commun"?{o:rp}:{};
+    // échéance prélevée ailleurs que sur le compte de la charge (« repayment » Revolut payé par le virement du joint) : elle valide la charge, au montant de la charge
+    {const r=S.recurring.find(x=>x.id===o.recId);if(r&&r.account&&g.acc!==r.account&&isCredit(r)&&REPAY.test(norm(o.label||""))){(by[k]=by[k]||{paid:{},inc:{}}).paid[o.recId]={d:o.date,a:amtFor(r,k)||o.amount,acc:r.account,via:g.acc,...ow};continue}}
     (by[k]=by[k]||{paid:{},inc:{}}).paid[o.recId]=prev2&&prev2.d!==o.date?{d:o.date,a:Math.round((prev2.a+o.amount)*100)/100,acc:g.acc,...ow}:{d:o.date,a:o.amount,acc:g.acc,...ow}}
   for(const g of groups){if(!g.inc||!g.inc.length)continue;const acc=S.accounts.find(a=>a.id===g.acc);if(!acc)continue;const own=ownerOf(acc);if(own==="commun")continue;const W=own==="juliette"?"j":"q";
     const key=((S.mine&&S.mine.salaryKey)||S.settings.salaryKey||{})[W];
@@ -1366,6 +1412,7 @@ main.addEventListener("click",async e=>{
   if(t.dataset.defamexrec){await write(()=>S.db.doc("recurring/"+t.dataset.defamexrec).update({active:false}),"Charge retirée du prévisionnel");return}
   if(t.dataset.recamt){const[rid,v]=t.dataset.recamt.split("|");const r=S.recurring.find(x=>x.id===rid);if(!r||!(+v>0))return;const am={...(r.amounts||{})};Object.keys(am).filter(k=>k>=CUR).forEach(k=>delete am[k]);
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
+  if(t.dataset.setmargin){const v=+t.dataset.setmargin;await write(()=>S.db.doc("settings/main").update({margin:v}),`Marge de sécurité : ${eur(v,0)} par compte`);return}
   if(t.dataset.noskip){const r=S.recurring.find(x=>x.id===t.dataset.noskip);if(!r)return;
     await write(()=>S.db.doc("recurring/"+r.id).update({amounts:{...(r.amounts||{}),[CUR]:0}}),`${r.name} : rien ce mois-ci (modifiable dans le Prévisionnel)`);return}
   if(t.dataset.mkcr){const x=repeatCands().find(x=>x.k===t.dataset.mkcr);if(!x)return;const f0=x.l[0];
