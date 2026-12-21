@@ -24,7 +24,7 @@ const MN=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Se
 const S={db:null,recurring:[],accounts:[],months:{},settings:{rev:{q:0,j:0},splitQ:.5,budgets:{}},expenses:[],goals:[],view:"apercu",month:null,loaded:false,import:null,payFilter:"tous",expUnsub:null};
 const now=new Date(); const CUR=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
 S.month=CUR;
-try{const v=localStorage.getItem("bf.view"); if(v) S.view=v; S.reviewImport=!!localStorage.getItem("bf.review");}catch(e){}
+try{const v=sessionStorage.getItem("bf.view"); if(v) S.view=v; localStorage.removeItem("bf.view"); S.reviewImport=!!localStorage.getItem("bf.review");}catch(e){}
 
 const eur=(n,d=2)=>(n<-0.004?"−":"")+Math.abs(n||0).toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d})+" €";
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -731,7 +731,7 @@ function syncNav(){const more=["fixes","comptes","historique","import","banques"
   document.getElementById("sheet").hidden=!S.more;document.querySelectorAll(".sheet button").forEach(b=>b.setAttribute("aria-current",b.dataset.b===S.view?"page":"false"))}
 document.addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.dk){S.openDet=S.openDet||new Set();d.open?S.openDet.add(d.dataset.dk):S.openDet.delete(d.dataset.dk);return}if(d.dataset&&d.dataset.og){S.openGoal=d.open?d.dataset.og:(S.openGoal===d.dataset.og?null:S.openGoal);return}if(d.classList&&d.classList.contains("rowctl")){if(d.open)S.openCtl=d.dataset.ctl;else if(S.openCtl===d.dataset.ctl)S.openCtl=null}},true);
 document.addEventListener("click",e=>{const b=e.target.closest("[data-b]");if(b){if(b.dataset.b==="more"){S.more=!S.more;syncNav();return}
-  S.view=b.dataset.b;S.more=false;try{localStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
+  S.view=b.dataset.b;S.more=false;try{sessionStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
   if(S.more&&e.target.id==="sheet"){S.more=false;syncNav()}});
 function render(){
   syncNav();
@@ -1168,7 +1168,7 @@ function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>
 /* ---------- événements ---------- */
 document.getElementById("prevM").onclick=()=>{S.month=shiftM(S.month,-1);subExpenses();render()};
 document.getElementById("nextM").onclick=()=>{S.month=shiftM(S.month,1);subExpenses();render()};
-document.querySelector("nav.tabs").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.view=b.dataset.v;try{localStorage.setItem("bf.view",S.view)}catch(_){}render()};
+document.querySelector("nav.tabs").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.view=b.dataset.v;try{sessionStorage.setItem("bf.view",S.view)}catch(_){}render()};
 main.addEventListener("click",async e=>{
   const t=e.target.closest("button")||e.target;
   if(t.dataset.pf){S.payFilter=t.dataset.pf;render();return}
@@ -1190,7 +1190,7 @@ main.addEventListener("click",async e=>{
   if(t.dataset.pw){S.prevWho=t.dataset.pw;render();return}
   if(t.dataset.ef){S.expFilter=t.dataset.ef;render();return}
   if(t.dataset.pcol){S.prevCol=+t.dataset.pcol;render();return}
-  if(t.dataset.go){S.view=t.dataset.go;S.more=false;try{localStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
+  if(t.dataset.go){S.view=t.dataset.go;S.more=false;try{sessionStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
   if(t.dataset.del){const r=S.recurring.find(x=>x.id===t.dataset.del);if(!r)return;if(!isPend("d:"+r.id)){askConfirm("d:"+r.id);return}S.pending=null;
     await write(()=>S.db.doc("recurring/"+r.id).delete(),`${r.name} supprimée`);return}
   if(t.dataset.gadd){const g=S.goals.find(x=>x.id===t.dataset.gadd);const inp=document.getElementById("gv-"+g.id);const v=parseFloat(String(inp.value).replace(",","."));if(isNaN(v)||!v)return inp.focus();
