@@ -92,17 +92,23 @@ const payMonth=d=>+String(d).slice(8,10)>=20?shiftM(String(d).slice(0,7),1):Stri
 function knownUntil(accId){const a=S.accounts.find(x=>x.id===accId);const l=(S.bank.links||[]).filter(x=>x.account_id===accId&&x.last_sync).map(x=>x.last_sync).sort().pop();
   const d=[a&&a.updatedAt&&String(a.updatedAt).slice(0,10),l&&String(l).slice(0,10)].filter(Boolean).sort().pop();return d||null}
 // état d'une charge fixe pour le mois civil en cours : ok (vue), diff (montant différent), late (pas vue alors que le compte est à jour), wait (à venir)
-function chargeStatus(r,k=CUR){const due=amtFor(r,k);if(!r.active||!due)return null;const p=paidIn(k)[r.id];
-  if(p)return{st:!r.variable&&Math.abs(p.a-due)>0.5?"diff":"ok",d:p.d,a:p.a,due};
+function chargeStatus(r,k=CUR){const due=amtFor(r,k);if(!r.active||!due||r.budget)return null;const p=paidIn(k)[r.id];
+  if(p)return{st:!r.variable&&Math.abs(p.a-due)>0.5?"diff":"ok",d:p.d,a:p.a,due,acc:p.acc||null};
   if(!r.day||!r.account)return{st:"wait",due};
   const exp=`${k}-${String(Math.min(28,+r.day)).padStart(2,"0")}`,ku=knownUntil(r.account);
   const grace=new Date(exp);grace.setDate(grace.getDate()+3);
   if(k===CUR&&ku&&ku>=grace.toISOString().slice(0,10))return{st:"late",due,exp};
   return{st:"wait",due,exp}}
+// opérations importées qui ressemblent à une charge pas encore vue (libellé inconnu, autre compte…)
+function lateCands(r,k=CUR){const due=amtFor(r,k),d0=new Date(`${k}-${String(Math.min(28,+r.day)).padStart(2,"0")}T12:00:00`),tol=r.variable?Math.max(5,due*.4):Math.max(2,due*.15);
+  return S.expenses.filter(e=>!e.amex&&e.date&&Math.abs(new Date(e.date+"T12:00:00")-d0)<=8*864e5&&Math.abs((+e.amount||0)-due)<=tol&&(!r.account||!e.account||e.account===r.account||sameSide(e.account,r.account)))
+    .sort((a,b)=>Math.abs(a.amount-due)-Math.abs(b.amount-due)).slice(0,2)}
 function chargePill(r){if(S.month!==CUR&&S.month!==baseM())return "";const c=chargeStatus(r);if(!c)return "";
+  const moved=c.acc&&r.account&&c.acc!==r.account?S.accounts.find(a=>a.id===c.acc):null;
+  if(moved)return ` <span class="pill warn" style="font-size:11px">passé le ${dmy(c.d)} sur ${esc(moved.name)}</span> <button class="btn small" data-recacc="${esc(r.id)}|${esc(moved.id)}">C'est son compte maintenant</button>`;
   if(c.st==="ok")return ` <span class="pill good" style="font-size:11px">✓ passé le ${dmy(c.d)}</span>`;
   if(c.st==="diff")return ` <span class="pill warn" style="font-size:11px">prélevé ${eur(c.a)} le ${dmy(c.d)}, prévu ${eur(c.due)}</span>`;
-  if(c.st==="late")return ` <span class="pill bad" style="font-size:11px">pas encore vu (prévu le ${+r.day})</span>`;
+  if(c.st==="late"){const cs=lateCands(r);return ` <span class="pill bad" style="font-size:11px">pas encore vu (prévu le ${+r.day})</span>${cs.map(e=>`<div class="small muted" style="margin-top:4px">Peut-être « ${esc(e.label)} », ${eur(e.amount)} le ${dmy(e.date)}${e.account!==r.account?` sur ${esc((S.accounts.find(a=>a.id===e.account)||{}).name||"un autre compte")}`:""} <button class="btn small" data-seenpick="${esc(r.id)}|${esc(e.id)}">C'est lui</button></div>`).join("")}`}
   return ""}
 /* ---------- plan de virements ---------- */
 function plan(k,opt={}){
@@ -862,12 +868,12 @@ function vFixes(){
     <div class="tablebox"><table class="rt rt-fix">
       <thead><tr><th>Charge</th><th>Payé par</th><th>Catégorie</th><th>Compte</th><th>Jour</th><th>Durée</th><th class="r">Montant</th><th>Active</th><th></th></tr></thead>
       <tbody>${list.filter(r=>f==="tous"||r.payer===f).map(r=>`<tr class="${r.active?"":"off"}${r.payer==="juliette"?" jrow":""}" data-id="${r.id}">
-        <td class="a-name"><input data-f="name" value="${esc(r.name)}" aria-label="Nom de la charge" style="font-weight:600;min-width:150px;width:100%;padding:5px 8px">${chargePill(r)}${r.from&&!r.until&&r.from>CUR?` <span class="pill q">dès ${SH[+r.from.slice(5)-1]} ${r.from.slice(2,4)}</span>`:""}${r.variable?` <span class="pill warn">variable</span>`:""}</td>
+        <td class="a-name"><input data-f="name" value="${esc(r.name)}" aria-label="Nom de la charge" style="font-weight:600;min-width:150px;width:100%;padding:5px 8px">${chargePill(r)}${r.from&&!r.until&&r.from>CUR?` <span class="pill q">dès ${SH[+r.from.slice(5)-1]} ${r.from.slice(2,4)}</span>`:""}${r.variable?` <span class="pill warn">variable</span>`:""}${r.budget?` <span class="pill c">enveloppe</span>`:""}</td>
         <td class="a-payer"><span class="pill ${r.payer==="commun"?"c":r.payer==="quentin"?"q":"j"}">${PAYERS[r.payer]}</span></td>
         <td class="a-cat"><select data-f="cat" aria-label="Catégorie">${CATS.map(c=>`<option ${c===r.cat?"selected":""}>${c}</option>`).join("")}</select></td>
         <td class="a-acc"><select data-f="account" aria-label="Compte">${accOpts(r.account)}</select></td>
-        <td class="a-day"><input class="inl" style="width:58px" data-f="day" type="number" min="1" max="31" inputmode="numeric" placeholder="—" value="${r.day||""}" aria-label="Jour de prélèvement ${esc(r.name)}"><span class="mob small muted"> du mois</span></td>
-        <td class="a-dur">${freqSel(r)}${durSelect(r)}${durInfo(r)} ${freqInfo(r)}</td>
+        <td class="a-day">${r.budget?`<span class="small muted">au fil du mois</span>`:`<input class="inl" style="width:58px" data-f="day" type="number" min="1" max="31" inputmode="numeric" placeholder="—" value="${r.day||""}" aria-label="Jour de prélèvement ${esc(r.name)}"><span class="mob small muted"> du mois</span>`}</td>
+        <td class="a-dur"><div class="durbox"><select class="accsel" data-kind="${r.id}" aria-label="Type de ${esc(r.name)}"><option value="p">Prélèvement</option><option value="b" ${r.budget?"selected":""}>Achats du mois (enveloppe)</option></select></div>${r.budget?"":freqSel(r)}${durSelect(r)}${durInfo(r)} ${freqInfo(r)}</td>
         <td class="amt a-amt"><input class="inl" data-f="amount" type="number" step="0.01" inputmode="decimal" value="${r.amount}" aria-label="Montant ${esc(r.name)}"></td>
         <td class="a-act"><label class="mob small muted">Active </label><input type="checkbox" data-f="active" ${r.active?"checked":""} aria-label="Active"></td>
         <td class="a-del">${delBtn(`data-del="${r.id}"`,"d:"+r.id,"Supprimer "+r.name)}</td></tr>`).join("")}</tbody>
@@ -926,6 +932,20 @@ function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</s
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
 function forecast(a){if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
   const up=x.ch.filter(c=>!c.done);return{end:+a.balance-up.reduce((s,c)=>s+c.amt,0),up}}
+// quitter une banque : ce qui passe encore par ce compte, et la marche à suivre
+function leaveBox(a){if(PRIV()&&ownerOf(a)!==S.me&&ownerOf(a)!=="commun")return "";
+  const rec=S.recurring.filter(r=>r.active&&!r.budget&&r.account===a.id&&!finished(r));
+  const seen=new Map();for(const k of[CUR,shiftM(CUR,-1),shiftM(CUR,-2)])for(const[rid,p]of Object.entries(paidIn(k)))if(p.acc===a.id){const r=S.recurring.find(x=>x.id===rid);if(r&&r.account!==a.id)seen.set(rid,r)}
+  const lim=shiftM(CUR,-2)+"-01",by={};S.expenses.filter(e=>e.account===a.id&&e.date>=lim&&!e.internal&&!e.amex).forEach(e=>{const k=mKey(e.label);if(k.length>2)(by[k]=by[k]||new Set()).add(e.month)});
+  const other=Object.entries(by).filter(([,m])=>m.size>=2).map(([k])=>k).slice(0,8);
+  return `<details class="pdet"><summary class="small"><b>Quitter ce compte</b></summary><div class="rows small" style="margin-top:6px">
+    <div>${rec.length?`<b>Encore prélevé ici (${rec.length})</b> : ${rec.map(r=>`${esc(r.name)}${r.day?` le ${r.day}`:""}`).join(", ")}.`:"Plus aucune charge fixe rattachée à ce compte."}</div>
+    ${seen.size?`<div class="muted">Vu ici alors que la charge est rattachée ailleurs : ${[...seen.values()].map(r=>esc(r.name)).join(", ")}.</div>`:""}
+    ${other.length?`<div class="muted">Revient chaque mois sur ce compte, sans être une charge fixe : ${other.map(esc).join(", ")}.</div>`:""}
+    <div>1. Demande la <b>mobilité bancaire</b> à la banque d'arrivée (gratuit) : elle prévient elle-même ceux qui prélèvent et ceux qui versent (employeur, CAF, impôts…) sous 22 jours ouvrés, et peut clôturer ce compte pour toi.</div>
+    <div>2. Change toi-même ce qu'elle ne voit pas : paiements par carte enregistrés (abonnements, Apple, Amazon, PayPal), et les charges ci-dessus dans l'appli (colonne Compte).</div>
+    <div>3. Laisse un peu d'argent dessus 1 à 2 mois, le temps que tout bascule. Après la clôture, la banque doit te prévenir pendant 13 mois si un prélèvement s'y présente encore.</div>
+    <div>4. Avant de clôturer : épargne (livrets, PEL), assurances et contrats rattachés à la banque (carte, prévoyance, assurance vie) et crédit en cours. Un crédit ou une assurance se gèrent à part : la clôture du compte ne les arrête pas.</div></div></details>`}
 function vComptes(){
   const md=monthData(S.month);
   const fixBy={};S.recurring.filter(r=>r.active&&r.account).forEach(r=>fixBy[r.account]=(fixBy[r.account]||0)+(+r.amount||0));
@@ -936,6 +956,7 @@ function vComptes(){
     <div class="small muted">${a.updatedAt?"mis à jour le "+new Date(a.updatedAt).toLocaleDateString("fr-FR"):"pas encore renseigné"}</div></div>
     <div class="small"><span class="muted">Prélèvements fixes rattachés :</span> <span class="amt">${eur(fixBy[a.id]||0)}</span></div>
     ${(()=>{const f=forecast(a);return f?`<div class="small"><span class="muted">Prévu fin ${MN[+CUR.slice(5)-1].toLowerCase()}, après les ${f.up.length} prélèvement${f.up.length>1?"s":""} à venir${a.kind==="joint"?" (hors virements de Quentin et Juliette)":""} :</span> <b class="amt" style="color:var(--${f.end<0?"bad":"good"})">${eur(f.end)}</b></div>`:""})()}
+    ${leaveBox(a)}
     <form class="form balForm" data-acc="${a.id}" style="grid-template-columns:1fr auto"><input type="number" step="0.01" inputmode="decimal" placeholder="Nouveau solde" aria-label="Solde ${esc(a.name)}" id="bal-${a.id}"><button class="btn" type="submit">OK</button></form>
   </div>`).join("")}</div>`:""}).join("")||`<div class="empty">Tes comptes apparaîtront ici.</div>`}
   <div class="card"><div class="head"><div><h2>Relevés de compte et de carte</h2><p class="small muted" style="margin:4px 0 0">Importe tes PDF pour mettre à jour les soldes et les dépenses.</p></div><button class="btn primary" data-go="import">Importer des relevés</button></div></div>`;
@@ -1007,7 +1028,10 @@ function ownRe(){const w=new Set(["quentin","juliette","boursorama","revolut","c
   return new RegExp("("+[...w].join("|")+")")}
 function guessCat(l){const n=norm(l);for(const[c,r]of RULES)if(r.test(n))return c;return "Autres"}
 // une charge mise en pause reste reconnue par son libellé : ses anciens prélèvements ne sont pas comptés deux fois
-function matchRecurring(l,acc){const n=norm(l);return S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))))||S.recurring.find(r=>r.active&&(!acc||!r.account||r.account===acc.id)&&((norm(r.name).length>2&&new RegExp("\\b"+norm(r.name).replace(/^pret /,"")+"\\b").test(n))))}
+function matchRecurring(l,acc){const n=norm(l),byName=r=>r.active&&!r.budget&&norm(r.name).length>2&&new RegExp("\\b"+norm(r.name).replace(/^pret /,"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b").test(n);
+  return S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))))||S.recurring.find(r=>byName(r)&&(!acc||!r.account||r.account===acc.id))||(acc?S.recurring.find(r=>byName(r)&&sameSide(r.account,acc.id)):null)}
+// deux comptes « du même côté » : ceux de la même personne, ou communs
+const sameSide=(a,b)=>{const A=S.accounts.find(x=>x.id===a),B=S.accounts.find(x=>x.id===b);return !!(A&&B)&&ownerOf(A)===ownerOf(B)}
 function parseCSV(text){
   text=text.replace(/^﻿/,"");
   const first=text.split(/\r?\n/).find(l=>l.trim())||"";
@@ -1060,7 +1084,9 @@ function classify(acc,date,label,extra,amount){
   let rec=matchRecurring(full,acc)||byAmt();
   // un organisme de paiement fractionné (PayPal 4x, Klarna…) porte plusieurs achats : il faut aussi le bon montant
   if(BNPL_IMP.test(n)||/paypal/.test(n)){const k=date.slice(0,7),near=r=>[k,shiftM(k,-1),shiftM(k,1)].some(m=>Math.abs((amtFor(r,m)||+r.amount||0)-amount)<1);
-    if(rec&&!near(rec))rec=S.recurring.find(r=>r!==rec&&isCredit(r)&&near(r)&&(norm(r.name).split(" ")[0]===norm(rec.name).split(" ")[0]||(r.match||[]).some(m=>m&&n.includes(norm(m)))))||null}
+    if(rec&&!near(rec)){const w=norm(rec.name).split(" ")[0],fam=S.recurring.filter(r=>r.active&&norm(r.name).split(" ")[0]===w),k0=date.slice(0,7),d0=amtFor(rec,k0)||+rec.amount||0;
+      // un seul crédit chez cet organisme (Cofidis…) : un montant un peu différent reste ce crédit ; plusieurs (PayPal 4x…) : il faut le bon montant
+      rec=S.recurring.find(r=>r!==rec&&isCredit(r)&&near(r)&&(norm(r.name).split(" ")[0]===w||(r.match||[]).some(m=>m&&n.includes(norm(m)))))||(fam.length===1&&!/paypal|klarna|alma|oney|floa/.test(n)&&Math.abs(d0-amount)<=Math.max(2,d0*.15)?rec:null)}}
   const internal=!rec&&(/^(vir|virement)\b/.test(norm(label))||/^(to|transfer to|transfert vers|exchanged to)\s/.test(norm(label))||/relev\w* diff|gularisation du compte|vir inst vers|virement depuis compte/.test(n));
   const bnpl=!rec&&!internal&&BNPL_IMP.test(n);
   const L=S._learn||(S._learn=learnedCats());
@@ -1167,9 +1193,11 @@ async function readFiles(files,fallback){
 }
 // prélèvements de charges fixes vus (relevé ou banque) et salaires reçus, gardés par mois
 // prélèvement pas reconnu par son libellé : charge du même compte, à 5 jours près de sa date, montant proche (une facture qui varie)
-function seenGuess(g,o,taken){if(o.recId||o.internal||!(o.amount>0)||!g.acc)return null;const k=o.date.slice(0,7),day=+o.date.slice(8);
-  const c=S.recurring.filter(r=>r.active&&r.account===g.acc&&r.day&&!taken.has(k+"/"+r.id)&&!paidIn(k)[r.id]&&(d=>d>0&&Math.abs(d-o.amount)<=Math.max(2,d*.15))(amtFor(r,k))&&Math.abs(+r.day-day)<=5);
-  return c.length===1?c[0].id:null}
+function seenGuess(g,o,taken){if(o.recId||o.internal||o.amex||!(o.amount>0)||!g.acc)return null;const k=o.date.slice(0,7),day=+o.date.slice(8);
+  const ok=(r,tol)=>r.active&&!r.budget&&r.day&&!taken.has(k+"/"+r.id)&&!paidIn(k)[r.id]&&(d=>d>0&&Math.abs(d-o.amount)<=tol(d))(amtFor(r,k))&&Math.abs(+r.day-day)<=5;
+  const c=S.recurring.filter(r=>r.account===g.acc&&ok(r,d=>Math.max(2,d*.15)));if(c.length)return c.length===1?c[0].id:null;
+  const c2=S.recurring.filter(r=>r.account&&r.account!==g.acc&&sameSide(r.account,g.acc)&&ok(r,d=>Math.max(1,d*.03)));
+  return c2.length===1?c2[0].id:null}
 async function recordSeen(groups){const by={};const taken=new Set();
   for(const g of groups)for(const o of g.ops)if(o.recId)taken.add(o.date.slice(0,7)+"/"+o.recId);
   for(const g of groups)for(const o0 of g.ops){const gid=seenGuess(g,o0,taken);const o=gid?{...o0,recId:gid}:o0;if(gid)taken.add(o.date.slice(0,7)+"/"+gid);if(!o.recId)continue;const k=o.date.slice(0,7);const cur=paidIn(k)[o.recId];
@@ -1192,6 +1220,9 @@ async function recordSeen(groups){const by={};const taken=new Set();
 const SAL_YES=/salaire|\bpaie\b|remuneration|traitement|payroll|salary|wages|\bpole emploi\b|france travail|indemnit/;
 const SAL_NOT=/top.?up|payment from|transfer from|\bfrom\b|exchange|remboursement|refund|rembt|annulation|avoir|interets|virement interne|vir inst de m |\bvir.*\b(quentin|juliette)\b|revolut|boursorama|bourso|credit agricole|epargne|livret/;
 async function doImport(im){let n=0,stop=false;const ids=[];let tot=0;
+  // prélèvement reconnu à son montant et sa date (libellé inconnu, autre compte) : c'est la charge fixe, pas une dépense de plus
+  {const taken=new Set();for(const g of im.groups)for(const o of g.ops)if(o.recId)taken.add(o.date.slice(0,7)+"/"+o.recId);
+    for(const g of im.groups)for(const o of g.ops){if(!o.keep||o.dup)continue;const gid=seenGuess(g,o,taken);if(gid){taken.add(o.date.slice(0,7)+"/"+gid);o.recId=gid;o.rec=(S.recurring.find(r=>r.id===gid)||{}).name||null;o.keep=false}}}
   for(const g of im.groups){if(stop)break;
     const batch=[],crs=[];
     for(const o of g.ops.filter(o=>o.keep)){const id="imp-"+hash(g.acc+o.date+o.label+o.amount);
@@ -1265,6 +1296,12 @@ main.addEventListener("click",async e=>{
     else await write(()=>S.db.doc("accounts/"+id).update({deferredUntil:CUR}),`Débit immédiat à partir de ${mLabel(shiftM(CUR,1)).toLowerCase()}`);return}
   if(t.dataset.defgoal){const v=+t.dataset.defgoal;await write(()=>S.db.doc("goals/sortie-differe-"+(S.me||"quentin")).set({name:"Sortie du débit différé",target:v,saved:0,deadline:shiftM(CUR,3),monthly:Math.ceil(v/3),payer:S.me||"quentin",place:"Compte courant",order:Date.now()}),"Objectif créé");return}
   if(t.dataset.defamexrec){await write(()=>S.db.doc("recurring/"+t.dataset.defamexrec).update({active:false}),"Charge retirée du prévisionnel");return}
+  if(t.dataset.recacc){const[rid,acc]=t.dataset.recacc.split("|");const a=S.accounts.find(x=>x.id===acc);await write(()=>S.db.doc("recurring/"+rid).update({account:acc}),`Compte mis à jour : ${a?a.name:""}`);return}
+  if(t.dataset.seenpick){const[rid,eid]=t.dataset.seenpick.split("|");const r=S.recurring.find(x=>x.id===rid),e=S.expenses.find(x=>x.id===eid);if(!r||!e)return;
+    const k=e.date.slice(0,7),key=mKey(e.label).replace(/^((prlv|prelevement|sepa|europeen|ech|echeance)\s+)+/,""),ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};
+    const ok=await write(async()=>{await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[rid]:{d:e.date,a:+e.amount,acc:e.account||r.account,...ow}}});
+      await S.db.doc("recurring/"+rid).update({...(key.length>=3&&!(r.match||[]).includes(key)?{match:[...(r.match||[]),key]}:{}),...(e.account&&e.account!==r.account?{account:e.account}:{})});
+      await S.db.doc("expenses/"+eid).delete()},`${r.name} : vu le ${dmy(e.date)}, reconnu automatiquement la prochaine fois`);return}
   if(t.dataset.amexcancel){await write(()=>S.db.doc(mineDoc()).update({amexCancelled:CUR,amexUntil:amexM("amexUntil")||shiftM(CUR,-1)}),"Amex annulée : plus de rappel");return}
   if(t.id==="girlyT"){try{localStorage.setItem("bf.girly",isGirly()?"0":"1")}catch(_){}applyGirly();render();return}
   if(t.id==="impCancel"){S.import=null;render();return}
@@ -1280,6 +1317,9 @@ main.addEventListener("input",e=>{if(["gDeadline","gPayer","gSaved"].includes(e.
 main.addEventListener("change",async e=>{
   if(["gDeadline","gPayer","gSaved"].includes(e.target.id)){updGoalMax();return}
   const t=e.target;const tr=t.closest("tr[data-id]");
+  if(t.dataset.kind){const r=S.recurring.find(x=>x.id===t.dataset.kind);if(!r)return;const b=t.value==="b";
+    const cat=b&&["Abonnements","Crédits & dettes","Assurances"].includes(r.cat)?(guessCat(r.name)!=="Autres"?guessCat(r.name):"Autres"):r.cat;
+    await write(()=>S.db.doc("recurring/"+r.id).update(b?{budget:true,day:null,cat,every:1,anchor:null}:{budget:false}),b?`${r.name} : enveloppe ${cat}, tes achats de cette catégorie sont pris dedans`:`${r.name} : prélèvement`);return}
   if(t.dataset.durmode){const r=S.recurring.find(x=>x.id===t.dataset.durmode);const m=t.value,cur=durValue(r);const n=cur==="0"?(m==="t"?12:1):Math.max(1,+cur.slice(2));
     await write(()=>S.db.doc("recurring/"+r.id).update(durFromValue(m==="0"?"0":m+":"+n,r.from||baseM())),m==="0"?"Durée retirée":"Durée enregistrée");return}
   if(t.dataset.durn){const r=S.recurring.find(x=>x.id===t.dataset.durn);const n=parseInt(t.value,10);if(!(n>=0)||n>600)return;const m=r.installments?"t":"r";
