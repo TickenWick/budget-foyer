@@ -5,6 +5,11 @@ const PRIV=()=>!!(S.auth&&S.auth.priv&&S.me);
 const MYW=()=>S.me==="juliette"?"j":"q";
 const seeW=W=>!PRIV()||W===MYW();
 const OTHER=()=>S.me==="juliette"?"quentin":"juliette";
+// thème rose : d'office sur le compte de Juliette, réglable sur chaque téléphone (Réglages)
+const isGirly=()=>{let v=null;try{v=localStorage.getItem("bf.girly")}catch(_){}return v==null?S.me==="juliette":v==="1"};
+function applyGirly(){const on=isGirly(),R=document.documentElement;if(on)R.dataset.girly="";else delete R.dataset.girly;
+  const h=document.getElementById("hello");if(h)h.textContent=on?`Coucou ${PAYERS[S.me]||""} ♡`:"Quentin & Juliette";
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{const d=/dark/.test(m.media);m.content=on?(d?"#1D0C17":"#FFF0F6"):(d?"#0F1422":"#F3F5F8")})}
 const SH=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const MN=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
 const S={db:null,recurring:[],accounts:[],months:{},settings:{rev:{q:0,j:0},splitQ:.5,budgets:{}},expenses:[],goals:[],view:"apercu",month:null,loaded:false,import:null,payFilter:"tous",expUnsub:null};
@@ -1185,6 +1190,7 @@ main.addEventListener("click",async e=>{
     await write(()=>S.db.doc("expenses/"+t.dataset.dexp).delete(),"Dépense supprimée");return}
   if(t.id==="closeM"){const md=monthData(S.month);
     await write(()=>S.db.doc("months/"+S.month).set({...(S.months[S.month]||{}),label:mLabel(S.month),rev:revOnly(S.month),items:md.items.map(i=>({name:i.name,cat:i.cat,c:i.c,j:i.j,q:i.q})),source:"clôture"}),`${mLabel(S.month)} clôturé`);return}
+  if(t.id==="girlyT"){try{localStorage.setItem("bf.girly",isGirly()?"0":"1")}catch(_){}applyGirly();render();return}
   if(t.id==="impCancel"){S.import=null;render();return}
   if(t.id==="impClose"){S.importDone=null;render();return}
   if(t.id==="impUndo"){if(!isPend("u")){askConfirm("u");return}S.pending=null;const ids=S.importDone.ids;t.disabled=true;
@@ -1333,6 +1339,7 @@ function vReglages(){
     <div class="rows small" style="margin-top:10px">
       <div class="row"><span class="muted">Connecté avec</span><span style="overflow-wrap:anywhere;text-align:right">${esc(A.email||"—")}</span></div>
       <div class="row"><span class="muted">Je suis</span><span class="pill ${me==="juliette"?"j":"q"}">${PAYERS[me]||"—"}</span></div>
+      <div class="row"><span class="muted">Thème rose ✿</span><button class="btn small" id="girlyT" aria-pressed="${isGirly()}">${isGirly()?"Activé":"Désactivé"}</button></div>
       <div class="row"><span class="muted">Synchronisation</span><span>${SYNC[S.syncStatus]||"—"}</span></div>
     </div>
     ${A.signOut?(isPend("out")?`<button class="btn" id="sOut" style="margin-top:12px;background:var(--bad);color:#fff;border-color:var(--bad)">Se déconnecter ?</button>`:`<button class="btn" id="sOut" style="margin-top:12px">Se déconnecter</button>`):""}</div>
@@ -1577,7 +1584,7 @@ render();
   let ctx=null;
   try{ctx=await window.BF.start()}catch(e){console.error(e);const el=document.getElementById("offline");el.textContent="Connexion impossible. Vérifie internet puis rouvre l'appli.";el.hidden=false;return}
   if(!ctx)return;
-  const db=ctx.db;S.db=db;S.auth=ctx;S.me=ctx.me;
+  const db=ctx.db;S.db=db;S.auth=ctx;S.me=ctx.me;applyGirly();
   db.hold=holdSync;db.onStatus=s=>{S.syncStatus=s;syncBadge()};S.syncStatus=ctx.offline?"offline":db.status;syncBadge();
   if(ctx.offline){const el=document.getElementById("offline");el.textContent="Hors ligne : affichage des dernières données enregistrées sur ce téléphone. Les modifications seront possibles au retour du réseau.";el.hidden=false}
   if(ctx.loadMembers)ctx.loadMembers().then(()=>{if(S.view==="reglages")render()}).catch(()=>{});

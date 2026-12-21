@@ -264,13 +264,32 @@ main{min-width:0}
 }
 #sync[hidden]{display:none}
 
+/* thème rose (compte de Juliette ; désactivable dans Réglages) */
+:root[data-girly]{--bg:#FFF0F6;--surface:#FFFFFF;--sunk:#FDE3EE;--line:#F7CCDD;--ink:#4A1631;--muted:#9B5A7B;--accent:#E0407E;--accent-soft:#FFE1EE;--q:#7C5CD6;--j:#D81B72;--j-bg:#FFE1EE;--r:18px}
+@media (prefers-color-scheme:dark){:root[data-girly]:not([data-theme="light"]){--bg:#1D0C17;--surface:#2A1222;--sunk:#36172C;--line:#52223F;--ink:#FDE8F2;--muted:#D79BBA;--accent:#FF8CBE;--accent-soft:#4A1C37;--q:#B9A2FF;--j:#FF8CBE;--j-bg:#4A1C37}}
+:root[data-girly][data-theme="dark"]{--bg:#1D0C17;--surface:#2A1222;--sunk:#36172C;--line:#52223F;--ink:#FDE8F2;--muted:#D79BBA;--accent:#FF8CBE;--accent-soft:#4A1C37;--q:#B9A2FF;--j:#FF8CBE;--j-bg:#4A1C37}
+:root[data-girly] body{background:radial-gradient(120% 60% at 100% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),radial-gradient(90% 50% at 0% 100%,color-mix(in srgb,#B98CFF 14%,transparent),transparent 60%),var(--bg);background-attachment:fixed}
+:root[data-girly] .top h1{background:linear-gradient(90deg,var(--accent),#B46CFF);-webkit-background-clip:text;background-clip:text;color:transparent}
+:root[data-girly] .top h1::after{content:" ♡";-webkit-text-fill-color:var(--accent)}
+:root[data-girly] .card,:root[data-girly] .kpi,:root[data-girly] .person{box-shadow:0 6px 22px -14px color-mix(in srgb,var(--accent) 60%,transparent)}
+:root[data-girly] .card h2::before{content:"✿ ";color:var(--accent);font-weight:400}
+:root[data-girly] .btn{border-radius:999px}
+:root[data-girly] .btn.primary{background:linear-gradient(90deg,var(--accent),#B46CFF);border-color:transparent}
+:root[data-girly] .monthnav{border-color:var(--line);box-shadow:0 4px 14px -10px var(--accent)}
+:root[data-girly] .bar i{border-radius:99px}
+:root[data-girly] .alert{border-radius:14px}
+:root[data-girly] .pill.q{background:color-mix(in srgb,var(--q) 16%,transparent)}
+:root[data-girly] nav.tabs button[aria-selected="true"]{background:linear-gradient(90deg,var(--accent),#B46CFF);color:#fff}
+:root[data-girly] .bnav{background:color-mix(in srgb,var(--surface) 92%,var(--accent))}
+:root[data-girly] .bnav button[aria-current="page"] .ic{text-shadow:0 0 12px color-mix(in srgb,var(--accent) 70%,transparent)}
+:root[data-girly] input,:root[data-girly] select{border-radius:12px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
     <div>
-      <div class="label">Quentin &amp; Juliette <span id="sync" class="pill warn sync" hidden>Hors ligne</span></div>
+      <div class="label"><span id="hello">Quentin &amp; Juliette</span> <span id="sync" class="pill warn sync" hidden>Hors ligne</span></div>
       <h1>Budget du foyer</h1>
     </div>
     <div class="monthnav" role="group" aria-label="Mois">
