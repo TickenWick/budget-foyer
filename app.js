@@ -113,7 +113,7 @@ function plan(k,opt={}){
     let ch=S.recurring.filter(r=>r.active&&r.account===a.id&&amtFor(r,k)>0).map(r=>{
       const amt=amtFor(r,k), q=r.payer==="commun"?amt*sq:r.payer==="quentin"?amt:0, j=amt-q;
       const cs=isCur?chargeStatus(r,k):null;return{id:r.id,name:r.name,amt,q,j,day:r.day?+r.day:null,payer:r.payer,done:isCur&&(cs&&(cs.st==="ok"||cs.st==="diff")?true:cs&&cs.st==="late"?false:!!(r.day&&+r.day<today))}});
-    if(a.deferredCard&&(!a.deferredUntil||shiftM(k,-1)<=a.deferredUntil)){const pk=shiftM(k,-1);const bc=pk===a.deferredUntil?new Set():budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
+    if(a.deferredCard){const pk=shiftM(k,-1);const bc=a.deferredUntil&&pk>=a.deferredUntil?new Set():budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
       if(ce.length){const amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
         ch.push({id:"carte",name:`Carte différée (achats de ${mLabel(pk).toLowerCase()})`,amt,q,j:amt-q,day:1,payer:"quentin",done:isCur&&1<today})}}
     ch.sort((x,y)=>(x.day||32)-(y.day||32));
@@ -344,7 +344,7 @@ function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i)),sq=
     out.push({k:"acc",id:a.id,name:a.name,...avg(S.expenses.filter(e=>e.account===a.id&&!e.internal)),until:a.deferredUntil||null})}
   // Amex : plus rien de prélevé depuis 45 jours = carte déjà arrêtée
   const ax=S.expenses.filter(e=>e.amex),au=(S.mine&&S.mine.amexUntil)||S.settings.amexUntil||null,lastAx=ax.reduce((m,e)=>e.date>m?e.date:m,"");
-  const recent=lastAx&&(Date.now()-new Date(lastAx+"T12:00:00"))<45*864e5;
+  const recent=lastAx&&(Date.now()-new Date(lastAx+"T12:00:00"))<45*864e5&&new Set(ax.filter(e=>last3.concat(CUR).includes(e.month)).map(e=>e.month)).size>=2;
   if(ax.length&&recent&&!(au&&au<shiftM(CUR,-1)))out.push({k:"amex",id:"amex",name:"American Express",...avg(ax),until:au});
   return out}
 function vDiffere(){const src=deferredSources();if(!src.length)return "";
@@ -355,17 +355,17 @@ function vDiffere(){const src=deferredSources();if(!src.length)return "";
   const amexRec=S.recurring.filter(r=>r.active&&isAmex(norm(r.name)));
   const nx=m=>MN[+shiftM(m,1).slice(5)-1].toLowerCase();
   return `<div class="card"><h2>Arrêter le débit différé</h2>
-    <p class="small muted" style="margin:6px 0 10px">Le mois où une carte passe au débit immédiat, tu paies deux fois : les achats du mois d'avant, prélevés en différé, et ceux du mois en cours. Il faut le prévoir pour ne pas finir à découvert.</p>
-    <div class="rows small">${src.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><div class="muted">${x.until?`débit immédiat à partir de ${MN[+shiftM(x.until,1).slice(5)-1].toLowerCase()} : dernier prélèvement différé début ${nx(x.until)}`:`environ ${eur(x.avg,0)} d'achats par mois${det(x)?` : ${det(x)}`:""}`}</div></span>
-      ${x.until?`<span class="pill good">en cours d'arrêt</span>`:`<button class="btn small" data-defend="${esc(x.id)}">C'est fait</button>`}</div>`).join("")}</div>
+    <p class="small muted" style="margin:6px 0 10px">Le mois où tu passes tes achats sur tes comptes à débit immédiat, tu paies deux fois : les achats du mois d'avant, prélevés en différé, et ceux du mois en cours. Il faut le prévoir pour ne pas finir à découvert. Tu peux garder les cartes pour les voyages et les locations de voiture.</p>
+    <div class="rows small">${src.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><div class="muted">${x.until?`plus utilisée au quotidien depuis ${MN[+x.until.slice(5)-1].toLowerCase()} : dernier gros prélèvement début ${nx(x.until)}, ensuite seulement tes utilisations ponctuelles`:`environ ${eur(x.avg,0)} d'achats par mois${det(x)?` : ${det(x)}`:""}`}</div></span>
+      ${x.until?`<span class="pill good">rangée</span>`:`<button class="btn small" data-defend="${esc(x.id)}">Je ne l'utilise plus</button>`}</div>`).join("")}</div>
     ${tot>0?`<div class="alert" style="--ac:var(--accent);margin-top:12px"><span>Le mois de la bascule : environ <b>${eur(tot,0)}</b> de plus pour toi${tot2>0?`, et <b>${eur(tot2,0)}</b> pour ${who} (sa part des courses et des dépenses communes, et ses propres achats sur ta carte) : préviens-${OTHER()==="juliette"?"la":"le"} pour qu'${OTHER()==="juliette"?"elle":"il"} les mette de côté aussi ou te les rembourse ce mois-là`:" à payer"}. ${g?`Objectif « ${esc(g.name)} » : ${eur(+g.saved||0,0)} mis de côté sur ${eur(+g.target||0,0)}.`:`Mets-les de côté en 3 mois : <b>${eur(Math.ceil(tot/3),0)}</b> par mois. <button class="btn small primary" data-defgoal="${tot}" style="margin-left:4px">Créer l'objectif</button>`}</span></div>`:""}
     ${amexRec.length?`<div class="alert" style="--ac:var(--warn);margin-top:10px"><span>« ${esc(amexRec[0].name)} » est enregistrée comme charge fixe, alors que ce sont les achats du mois d'avant : ils sont désormais comptés dans tes dépenses. <button class="btn small" data-defamexrec="${esc(amexRec[0].id)}" style="margin-left:4px">Retirer la charge</button></span></div>`:""}
     <details class="pdet" style="margin-top:10px"><summary class="small"><b>Les étapes</b></summary><div class="rows small" style="margin-top:6px">
       <div>1. Mets de côté le montant ci-dessus avant de changer quoi que ce soit.</div>
-      ${src.some(x=>x.k==="acc")?`<div>2. BoursoBank : demande le passage de la carte en débit immédiat (app BoursoBank, rubrique de la carte, ou service client). Le changement s'applique en général au mois suivant.</div>`:""}
-      ${src.some(x=>x.k==="amex")?`<div>${src.some(x=>x.k==="acc")?3:2}. American Express : laisse passer le dernier prélèvement, puis résilie la carte (regarde la date de la cotisation annuelle) ou range-la.</div>`:""}
-      ${subs.length?`<div>• Prélèvements à déplacer sur ta carte à débit immédiat : ${subs.map(r=>esc(r.name)).join(", ")}.</div>`:""}
-      <div>• Quand la demande est faite, touche « C'est fait » : l'appli prévoit le dernier prélèvement différé, puis plus rien.</div></div></details></div>`}
+      <div>2. Paie les courses et le quotidien avec les cartes de tes comptes à débit immédiat, et mets l'une d'elles en carte par défaut dans Apple Pay.</div>
+      ${subs.length?`<div>3. Déplace ces prélèvements et abonnements sur un compte à débit immédiat : ${subs.map(r=>esc(r.name)).join(", ")}.</div>`:""}
+      <div>${subs.length?4:3}. Garde ${src.length>1?"les cartes":"la carte"} pour les voyages et les locations de voiture : la caution est en général seulement bloquée, pas débitée. Chaque utilisation est prélevée le mois suivant, et l'appli l'ajoute alors au Plan toute seule.${src.some(x=>x.k==="amex")?" Pour l'Amex, regarde ce que coûte la cotisation annuelle par rapport à cet usage.":""}</div>
+      <div>• Le mois où tu arrêtes, touche « Je ne l'utilise plus » : l'appli prévoit le dernier gros prélèvement différé.</div></div></details></div>`}
 function vAnalyse(){
   const scope=PRIV()?S.me:(S.scope||"foyer"), sk=scope==="foyer"?"f":scope==="quentin"?"q":"j";
   const A=analyseData(), sq=A.sq, n=A.n, months=A.months;
@@ -500,7 +500,11 @@ let ending=false;
 const amexFixed=new Set();
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
-    try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}}
+    try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
+  // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
+  const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
+  if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
+    try{await S.db.doc(mineDoc()).update({amexUntil:last.month||shiftM(last.date.slice(0,7),-1)})}catch(_){}}}
 async function autoEndCredits(){
   if(ending||!S.db||!S.expRaw)return;ending=true;
   const last={};S.expRaw.forEach(e=>{if(!last[e.account]||e.date>last[e.account])last[e.account]=e.date});
