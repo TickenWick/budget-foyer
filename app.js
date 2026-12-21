@@ -113,7 +113,7 @@ function plan(k,opt={}){
     let ch=S.recurring.filter(r=>r.active&&r.account===a.id&&amtFor(r,k)>0).map(r=>{
       const amt=amtFor(r,k), q=r.payer==="commun"?amt*sq:r.payer==="quentin"?amt:0, j=amt-q;
       const cs=isCur?chargeStatus(r,k):null;return{id:r.id,name:r.name,amt,q,j,day:r.day?+r.day:null,payer:r.payer,done:isCur&&(cs&&(cs.st==="ok"||cs.st==="diff")?true:cs&&cs.st==="late"?false:!!(r.day&&+r.day<today))}});
-    if(a.deferredCard){const pk=shiftM(k,-1);const bc=budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
+    if(a.deferredCard&&(!a.deferredUntil||shiftM(k,-1)<=a.deferredUntil)){const pk=shiftM(k,-1);const bc=budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
       if(ce.length){const amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
         ch.push({id:"carte",name:`Carte différée (achats de ${mLabel(pk).toLowerCase()})`,amt,q,j:amt-q,day:1,payer:"quentin",done:isCur&&1<today})}}
     ch.sort((x,y)=>(x.day||32)-(y.day||32));
@@ -187,7 +187,7 @@ function vPlan(){
       <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${CATS.filter(c=>!["Logement","Internet & téléphone","Impôts & cotisations","Crédits & dettes","Épargne & projets","Assurances"].includes(c)).map(c=>`<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sc="${c}" ${sharedCats().includes(c)?"checked":""}> ${c}</label>`).join("")}</div></div></div>`;
 }
 /* ---------- analyse des dépenses réelles et épargne ---------- */
-const BNPL=/paypal|scalapay|klarna|shein|iphone|cofidis|oney|floa|alma|sofinco|cetelem|american express|amex/;
+const BNPL=/paypal|scalapay|klarna|shein|iphone|cofidis|oney|floa|alma|sofinco|cetelem/;
 const VIDEO=/canal|disney|m6|tf1|youtube|netflix|prime|paramount|\bmax\b|ocs|crunchy|adn/i;
 function merchant(l){let n=String(l||"").replace(/^(PRLV SEPA|PRLV|CARTE \d\d\/\d\d\/\d\d)\s+/i,"").replace(/[*#]/g," ").replace(/\b\d[\d\s-]*\b/g," ").replace(/\s+/g," ").trim();
   const w=n.split(" ").slice(0,2).join(" ");return w.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase())||"Autre"}
@@ -333,6 +333,32 @@ function goalCard(A,sk){
       <button class="btn primary" type="submit">Créer</button>
     </form></details></div>`;
 }
+/* ---------- sortie du débit différé ---------- */
+// cartes encore en différé : achats moyens par mois (ce qui sera payé deux fois le mois de la bascule)
+function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i));
+  const avg=list=>{const v=last3.map(k=>list.filter(e=>e.month===k).reduce((s,e)=>s+(+e.amount||0),0)).filter(x=>x>0);return v.length?v.reduce((s,x)=>s+x,0)/v.length:0};
+  for(const a of S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me))){if(a.deferredUntil&&a.deferredUntil<shiftM(CUR,-1))continue;
+    out.push({k:"acc",id:a.id,name:a.name,avg:avg(S.expenses.filter(e=>e.account===a.id&&!e.internal)),until:a.deferredUntil||null})}
+  const ax=S.expenses.filter(e=>e.amex),au=(S.mine&&S.mine.amexUntil)||S.settings.amexUntil||null;
+  if(ax.length&&!(au&&au<shiftM(CUR,-1)))out.push({k:"amex",id:"amex",name:"American Express",avg:avg(ax),until:au});
+  return out}
+function vDiffere(){const src=deferredSources();if(!src.length)return "";
+  const tot=Math.ceil(src.filter(x=>!x.until).reduce((s,x)=>s+x.avg,0)/10)*10, gid="sortie-differe-"+(S.me||"quentin"), g=S.goals.find(x=>x.id===gid);
+  const subs=S.recurring.filter(r=>r.active&&!finished(r)&&src.some(x=>x.k==="acc"&&x.id===r.account));
+  const amexRec=S.recurring.filter(r=>r.active&&isAmex(norm(r.name)));
+  const nx=m=>MN[+shiftM(m,1).slice(5)-1].toLowerCase();
+  return `<div class="card"><h2>Arrêter le débit différé</h2>
+    <p class="small muted" style="margin:6px 0 10px">Le mois où une carte passe au débit immédiat, tu paies deux fois : les achats du mois d'avant, prélevés en différé, et ceux du mois en cours. Il faut le prévoir pour ne pas finir à découvert.</p>
+    <div class="rows small">${src.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><div class="muted">${x.until?`débit immédiat à partir de ${MN[+shiftM(x.until,1).slice(5)-1].toLowerCase()} : dernier prélèvement différé début ${nx(x.until)}`:`environ ${eur(x.avg,0)} d'achats par mois`}</div></span>
+      ${x.until?`<span class="pill good">en cours d'arrêt</span>`:`<button class="btn small" data-defend="${esc(x.id)}">C'est fait</button>`}</div>`).join("")}</div>
+    ${tot>0?`<div class="alert" style="--ac:var(--accent);margin-top:12px"><span>Le mois de la bascule : environ <b>${eur(tot,0)}</b> de plus à payer. ${g?`Objectif « ${esc(g.name)} » : ${eur(+g.saved||0,0)} mis de côté sur ${eur(+g.target||0,0)}.`:`Mets-les de côté en 3 mois : <b>${eur(Math.ceil(tot/3),0)}</b> par mois. <button class="btn small primary" data-defgoal="${tot}" style="margin-left:4px">Créer l'objectif</button>`}</span></div>`:""}
+    ${amexRec.length?`<div class="alert" style="--ac:var(--warn);margin-top:10px"><span>« ${esc(amexRec[0].name)} » est enregistrée comme charge fixe, alors que ce sont les achats du mois d'avant : ils sont désormais comptés dans tes dépenses. <button class="btn small" data-defamexrec="${esc(amexRec[0].id)}" style="margin-left:4px">Retirer la charge</button></span></div>`:""}
+    <details class="pdet" style="margin-top:10px"><summary class="small"><b>Les étapes</b></summary><div class="rows small" style="margin-top:6px">
+      <div>1. Mets de côté le montant ci-dessus avant de changer quoi que ce soit.</div>
+      ${src.some(x=>x.k==="acc")?`<div>2. BoursoBank : demande le passage de la carte en débit immédiat (app BoursoBank, rubrique de la carte, ou service client). Le changement s'applique en général au mois suivant.</div>`:""}
+      ${src.some(x=>x.k==="amex")?`<div>${src.some(x=>x.k==="acc")?3:2}. American Express : laisse passer le dernier prélèvement, puis résilie la carte (regarde la date de la cotisation annuelle) ou range-la.</div>`:""}
+      ${subs.length?`<div>• Prélèvements à déplacer sur ta carte à débit immédiat : ${subs.map(r=>esc(r.name)).join(", ")}.</div>`:""}
+      <div>• Quand la demande est faite, touche « C'est fait » : l'appli prévoit le dernier prélèvement différé, puis plus rien.</div></div></details></div>`}
 function vAnalyse(){
   const scope=PRIV()?S.me:(S.scope||"foyer"), sk=scope==="foyer"?"f":scope==="quentin"?"q":"j";
   const A=analyseData(), sq=A.sq, n=A.n, months=A.months;
@@ -360,7 +386,7 @@ function vAnalyse(){
           `<span class="muted">${r.editable&&sk==="f"?`Objectif <input class="inl tgt" type="number" step="5" inputmode="decimal" data-tgt="${r.k}" value="${Math.round(r.tgt)}" aria-label="Objectif ${esc(r.t)}"> € par mois`:`Objectif ${eur(tS,0)} par mois`}</span>
           ${r.gain[sk]>0.5?`<span style="color:var(--good)"><b>+${eur(r.gain[sk],0)}</b> d'épargne</span>`:r.k==="courses"?`<span style="color:var(--good)">dans le budget</span>`:""}`}</div>
         <div class="cut-x"><details class="cutdet"><summary class="small"><span class="edit">voir le détail</span></summary>${detList(r,sk,sq,n)}</details></div></div>`}).join("")}</div>`};
-  return `
+  return `${vDiffere()}
   <div class="head"><div class="small muted">${months.length?`Dépenses réelles sur ${n} mois de relevés : ${months.map(m=>mLabel(m).toLowerCase()).join(", ")}`:"Pas encore de mois complet importé"}</div>${seg}</div>
   <div class="kpis">
     <div class="kpi"><span class="label">Dépenses courantes</span><span class="v">${eur(courTot,0)}</span><span class="small muted">par mois, pour info (non déduit)</span></div>
@@ -463,6 +489,11 @@ function savingDetail(A,sk,scope){
 // toutes ses échéances sont passées (4 pour un 4x, 3 pour un 3x…), ou il n'est pas revenu le mois suivant (plus de 25 jours sans prélèvement) alors que des relevés plus récents du même compte sont importés
 const crKey=e=>merchant(e.label).replace(/ Paiement$/,"")+" "+eur(Math.round(+e.amount),0);
 let ending=false;
+// anciens prélèvements American Express rangés en « crédit » : ce sont les achats du mois d'avant
+const amexFixed=new Set();
+async function fixAmex(){if(!S.db)return;
+  for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
+    try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}}
 async function autoEndCredits(){
   if(ending||!S.db||!S.expRaw)return;ending=true;
   const last={};S.expRaw.forEach(e=>{if(!last[e.account]||e.date>last[e.account])last[e.account]=e.date});
@@ -481,7 +512,7 @@ async function autoEndCredits(){
   ending=false;
 }
 // crédit ou paiement fractionné : catégorie Crédits, ou nom d'un organisme de paiement en plusieurs fois (une ligne PayPal 4x peut être rangée en Loisirs, Transport…)
-const CREDIT_NAME=/paypal|klarna|scalapay|cofidis|\boney\b|\bfloa\b|\balma\b|amex|american express|sofinco|cetelem|\bpret\b|credit|plusieurs fois|\b\d+ ?x\b|shein|iphone/;
+const CREDIT_NAME=/paypal|klarna|scalapay|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|\bpret\b|credit|plusieurs fois|\b\d+ ?x\b|shein|iphone/;
 const isCredit=r=>!/frais|tenue de compte|decouvert/.test(norm(r.name))&&(r.cat==="Crédits & dettes"||CREDIT_NAME.test(norm(r.name)));
 const isCreditName=(name,label)=>{const r=S.recurring.find(x=>x.name===name);return r?isCredit(r):BNPL_IMP.test(norm(label||""))};
 function vCredits(){
@@ -1000,9 +1031,13 @@ function interpret(rows){
 // catégories apprises : chaque commerçant reprend la catégorie de ses opérations déjà importées (une correction faite dans Dépenses prime)
 const mKey=l=>norm(merchant(String(l||"").replace(/^CARTE \d\d\/\d\d\/\d\d\s+/i,"").replace(/^(Prlv|Virement)\s+/i,"")));
 function learnedCats(){const m={},fixed={};S.expenses.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(e=>{const k=mKey(e.label);if(!k||!e.cat||e.internal)return;if(e.catFixed)fixed[k]=e.cat;else m[k]=e.cat});return{...m,...fixed}}
-const BNPL_IMP=/paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b4x\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|american express|\bamex\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
+const BNPL_IMP=/paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b4x\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
+const isAmex=n=>/\bamex\b|american express/.test(n);
 function classify(acc,date,label,extra,amount){
   const full=label+" "+(extra||""), n=norm(full);
+  // prélèvement American Express : ce sont les achats du mois d'avant (débit différé), comptés en dépenses de ce mois-là
+  if(isAmex(n)&&amount>0){const pk=shiftM(date.slice(0,7),-1);const own=acc?ownerOf(acc):"quentin";
+    return{date,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`,amount,cat:"Autres",payer:own==="commun"?"commun":own==="juliette"?"juliette":"quentin",rec:null,recId:null,internal:false,bnpl:false,dup:false,keep:true,amex:true,month:pk}}
   // charge fixe : reconnue par son libellé, ou par son montant sur le même compte (prélèvement, ou à 3 jours près de sa date)
   const byAmt=()=>acc&&S.recurring.find(r=>r.active&&r.account===acc.id&&Math.abs(amtFor(r,date.slice(0,7))-amount)<0.01&&(/^(prlv|prelevement|ech)|apple com|google|paypal europe/.test(n)||(r.day&&Math.abs(+r.day-+date.slice(8))<=3)));
   let rec=matchRecurring(full,acc)||byAmt();
@@ -1143,7 +1178,7 @@ async function doImport(im){let n=0,stop=false;const ids=[];let tot=0;
   for(const g of im.groups){if(stop)break;
     const batch=[],crs=[];
     for(const o of g.ops.filter(o=>o.keep)){const id="imp-"+hash(g.acc+o.date+o.label+o.amount);
-      batch.push({collection:"expenses",id,amount:o.amount,data:{date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:o.cat,payer:o.payer,account:g.acc,internal:o.internal,source:"relevé"}})}
+      batch.push({collection:"expenses",id,amount:o.amount,data:{date:o.date,month:o.month||o.date.slice(0,7),label:o.label,amount:o.amount,cat:o.cat,payer:o.payer,account:g.acc,internal:o.internal,source:"relevé",...(o.amex?{amex:true}:{})}})}
     // échéances de crédits et paiements en plusieurs fois : gardées pour l'onglet dédié, sans être comptées en dépenses
     for(const o of g.ops.filter(o=>!o.dup&&(o.bnpl||(o.rec&&isCreditName(o.rec,o.label))))){const id="cr-"+hash(g.acc+o.date+o.label+o.amount);
       crs.push({collection:"expenses",id,data:{date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:"Crédits & dettes",payer:o.payer,account:g.acc,internal:true,coveredBy:o.rec||"Paiement en plusieurs fois",credit:true,planned:!!o.rec,source:"relevé"}})}
@@ -1208,6 +1243,11 @@ main.addEventListener("click",async e=>{
     await write(()=>S.db.doc("expenses/"+t.dataset.dexp).delete(),"Dépense supprimée");return}
   if(t.id==="closeM"){const md=monthData(S.month);
     await write(()=>S.db.doc("months/"+S.month).set({...(S.months[S.month]||{}),label:mLabel(S.month),rev:revOnly(S.month),items:md.items.map(i=>({name:i.name,cat:i.cat,c:i.c,j:i.j,q:i.q})),source:"clôture"}),`${mLabel(S.month)} clôturé`);return}
+  if(t.dataset.defend){const id=t.dataset.defend;
+    if(id==="amex")await write(()=>S.db.doc(mineDoc()).update({amexUntil:CUR}),"American Express : dernier prélèvement différé prévu");
+    else await write(()=>S.db.doc("accounts/"+id).update({deferredUntil:CUR}),`Débit immédiat à partir de ${mLabel(shiftM(CUR,1)).toLowerCase()}`);return}
+  if(t.dataset.defgoal){const v=+t.dataset.defgoal;await write(()=>S.db.doc("goals/sortie-differe-"+(S.me||"quentin")).set({name:"Sortie du débit différé",target:v,saved:0,deadline:shiftM(CUR,3),monthly:Math.ceil(v/3),payer:S.me||"quentin",place:"Compte courant",order:Date.now()}),"Objectif créé");return}
+  if(t.dataset.defamexrec){await write(()=>S.db.doc("recurring/"+t.dataset.defamexrec).update({active:false}),"Charge retirée du prévisionnel");return}
   if(t.id==="girlyT"){try{localStorage.setItem("bf.girly",isGirly()?"0":"1")}catch(_){}applyGirly();render();return}
   if(t.id==="impCancel"){S.import=null;render();return}
   if(t.id==="impClose"){S.importDone=null;render();return}
@@ -1334,7 +1374,7 @@ function cardEst(a){const sq=S.settings.splitQ??.5;const by={};S.expenses.filter
 function subExpenses(){
   if(!S.db||S.expUnsub)return;
   if(S.expUnsub)S.expUnsub();
-  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits()},()=>{});
+  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits();fixAmex()},()=>{});
 }
 /* ---------- réglages : sauvegarde, invitation, apparence (nouvel écran) ---------- */
 const SYNC={live:"Temps réel actif",online:"En ligne",offline:"Hors ligne : dernières données enregistrées",error:"Connexion perdue, nouvel essai…",init:"Connexion…"};
