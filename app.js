@@ -519,7 +519,7 @@ function crGroups(list){const um={};list.forEach(e=>{const k=crKey(e);(um[k]=um[
     if(b){b.list.push(e);b.t+=+e.amount||0;a.gone=true;delete um[a.k]}}
   for(const g of Object.values(um)){g.list.sort((x,y)=>x.date.localeCompare(y.date));g.first=g.list[0];g.last=g.list[g.list.length-1];
     // nombre d'échéances en tout : écrit dans le libellé (4X, 10X…), 4 pour PayPal, Klarna, Amazon 4x…
-    const lb=norm(g.list.map(e=>e.label).join(" "));g.nb=+((lb.match(/\b(\d+) ?x\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0))||null;
+    const lb=norm(g.list.map(e=>e.label).join(" "));g.nb=+((lb.match(/\b(\d+) ?(?:x|fois)\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0))||null;
     // les prélèvements mensuels déjà passés, du premier vu au dernier
     g.paid=monthsBetween(g.first.date.slice(0,7),g.last.date.slice(0,7))+1;
     const old=(S.expRaw||[]).filter(e=>e.account===g.first.account&&e.date).reduce((m,e)=>e.date<m?e.date:m,"9999");
@@ -549,7 +549,7 @@ async function autoEndCredits(){
   const today=now.toISOString().slice(0,10);
   for(const l of Object.values(g)){const lastD=l.reduce((m,e)=>e.date>m?e.date:m,"");const lb=norm(l[0].label);
     // nombre d'échéances : écrit dans le libellé (4X), sinon 4 par défaut pour PayPal, Klarna, Scalapay…
-    const nb=+((lb.match(/\b(\d+) ?x\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0));
+    const nb=+((lb.match(/\b(\d+) ?(?:x|fois)\b/)||[])[1]||(/paypal|klarna|scalapay|oney|floa|alma/.test(lb)?4:0));
     // date estimée de la dernière échéance : une par mois après la dernière vue
     const endD=nb?(()=>{const d=new Date(lastD);d.setMonth(d.getMonth()+Math.max(0,nb-l.length));return d.toISOString().slice(0,10)})():null;
     const done=(nb&&l.length>=nb)||(endD&&endD<today)||days(lastD,last[l[0].account])>40||(!nb&&days(lastD,today)>45);
@@ -561,6 +561,12 @@ async function autoEndCredits(){
 const CREDIT_NAME=/paypal|klarna|scalapay|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|\bpret\b|credit|plusieurs fois|\b\d+ ?x\b|shein|iphone/;
 const isCredit=r=>!/frais|tenue de compte|decouvert/.test(norm(r.name))&&(r.cat==="Crédits & dettes"||CREDIT_NAME.test(norm(r.name)));
 const isCreditName=(name,label)=>{const r=S.recurring.find(x=>x.name===name);return r?isCredit(r):BNPL_IMP.test(norm(label||""))};
+// achats qui reviennent chaque mois au même montant chez le même marchand (Amazon 4x sur une carte…) : peut-être un paiement en plusieurs fois
+const repKey=e=>merchant(e.label)+"|"+(+e.amount).toFixed(2);
+function repeatCands(){const no=new Set([...((S.mine&&S.mine.notCredit)||[]),...(S.settings.notCredit||[])]),g={};
+  (S.expRaw||[]).filter(e=>!e.credit&&!e.internal&&!e.amex&&e.date&&+e.amount>=10&&e.date>=shiftM(CUR,-6)+"-01"&&(!PRIV()||e.payer!==OTHER())).forEach(e=>{const k=repKey(e);if(!no.has(k))(g[k]=g[k]||[]).push(e)});
+  return Object.entries(g).map(([k,l])=>{l.sort((a,b)=>a.date.localeCompare(b.date));const ms=[...new Set(l.map(e=>e.date.slice(0,7)))];return{k,l,ms,m:merchant(l[0].label),a:+l[0].amount}})
+    .filter(x=>x.ms.length>=2&&x.ms.length===x.l.length&&x.ms.every((m,i)=>!i||monthsBetween(x.ms[i-1],m)===1)&&x.ms[x.ms.length-1]>=shiftM(CUR,-1)&&!matchRecurring(x.l[0].label))}
 function vCredits(){
   const sq=S.settings.splitQ??.5, bm=baseM(), who=PRIV()&&S.crWho&&S.crWho!==S.me?"tous":S.crWho||"tous";
   const sh=(r,W)=>shOf(W,r.payer,sq);
@@ -591,6 +597,10 @@ function vCredits(){
     <div class="kpi"><span class="label">En cours</span><span class="v">${rows.length}</span><span class="small muted">${lastEnd?`dernier fini en ${mLabel(lastEnd).toLowerCase()}`:""}</span></div>
     <div class="kpi"><span class="label">Libéré dans 6 mois</span><span class="v" style="color:var(--good)">${eur(Math.max(0,free),0)}</span><span class="small muted">par mois</span></div>
   </div>
+  ${(()=>{const rc=repeatCands();return rc.length?`<div class="card" style="border-color:var(--warn)"><h2>Peut-être en plusieurs fois</h2>
+    <p class="small muted" style="margin:6px 0 10px">Ces achats reviennent chaque mois, au centime près, chez le même marchand. Si c'est un paiement en plusieurs fois (Amazon 4x…), dis-le : l'app le suivra et calculera ce qu'il reste.</p>
+    <div class="rows small">${rc.map(x=>`<div class="row" style="flex-wrap:wrap;gap:6px"><span><b>${esc(x.m)}</b> · ${eur(x.a)} <span class="muted">en ${x.ms.map(m=>MN[+m.slice(5)-1].toLowerCase()).join(", ")}${(S.accounts.find(a=>a.id===x.l[0].account)||{}).name?` · ${esc(S.accounts.find(a=>a.id===x.l[0].account).name)}`:""}</span></span>
+      <span style="display:flex;gap:6px"><button class="btn small primary" data-mkcr="${esc(x.k)}">Oui, en plusieurs fois</button><button class="btn small ghost" data-nocr="${esc(x.k)}">Non</button></span></div>`).join("")}</div></div>`:""})()}
   ${Object.values(um).some(recent)?`<div class="card" style="border-color:var(--warn)"><h2>Vus dans tes relevés, pas dans tes charges</h2>
     <p class="small muted" style="margin:6px 0 10px">Ces échéances sont prélevées mais l'app ne les prévoit pas : ajoute-les avec le nombre de fois restant pour qu'elles comptent dans le Plan et le Prévisionnel.</p>
     ${Object.values(um).filter(recent).sort((a,b)=>b.t-a.t).map(g=>{const last=g.last,fst=g.first;
@@ -789,6 +799,7 @@ function alerts(md){
     if(S.accounts.length&&(days==null||days>31))out.push(["warn",`<b>Sauvegarde</b> : ${days==null?"aucune sauvegarde exportée pour l'instant":`dernière il y a ${days} jours`}. <button class="btn small" data-go="reglages" style="margin-left:4px">Exporter</button>`])}
   out.push(...bankAlerts());
   {const since=shiftM(CUR,-1)+"-01",um={};(S.expRaw||[]).filter(e=>e.credit&&!e.planned&&e.date>=since&&(!PRIV()||e.payer===S.me||e.payer==="commun")).forEach(e=>{um[crKey(e)]=1});
+    const rc=repeatCands();if(rc.length&&(md.k===CUR||md.k===baseM()))out.push(["warn",`<b>Peut-être en plusieurs fois</b> : ${rc.map(x=>`${esc(x.m)} ${eur(x.a)}`).join(", ")} revien${rc.length>1?"nent":"t"} chaque mois au même montant. <button class="btn small" data-go="credits" style="margin-left:4px">Voir</button>`]);
     const ks=Object.keys(um);if(ks.length&&(md.k===CUR||md.k===baseM()))out.push(["warn",`<b>Échéance${ks.length>1?"s":""} vue${ks.length>1?"s":""} mais pas prévue${ks.length>1?"s":""}</b> : ${ks.map(esc).join(", ")}. Ajoute-${ks.length>1?"les":"la"} avec le nombre de fois restant pour ${ks.length>1?"qu'elles comptent":"qu'elle compte"} dans le Plan. <button class="btn small" data-go="credits" style="margin-left:4px">Ajouter</button>`])}
   if(md.k===CUR||md.k===baseM()){const cs=S.recurring.map(r=>[r,chargeStatus(r)]).filter(([,c])=>c);
     const late=cs.filter(([,c])=>c.st==="late"),diff=cs.filter(([,c])=>c.st==="diff");
@@ -1107,7 +1118,7 @@ function interpret(rows){
 const mKey=l=>norm(merchant(String(l||"").replace(/^CARTE \d\d\/\d\d\/\d\d\s+/i,"").replace(/^(Prlv|Virement)\s+/i,"")));
 function learnedCats(){const m={},fixed={};S.expenses.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(e=>{const k=mKey(e.label);if(!k||!e.cat||e.internal)return;if(e.catFixed)fixed[k]=e.cat;else m[k]=e.cat});return{...m,...fixed}}
 const LENDERS=/personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque/;
-const BNPL_IMP=/personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b4x\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
+const BNPL_IMP=/personal finance|bnp pf|franfinance|cofinoga|younited|financo|credit moderne|carrefour banque|paypal paiement 4x|paiement en (3|4|10) ?(x|fois)|\b[234] ?x\b|\b(10|12) ?x\b|\b[234] fois\b|\b(10|12) fois\b|scalapay|klarna|cofidis|\boney\b|\bfloa\b|\balma\b|sofinco|cetelem|echeance pret|ech pret|remboursement pret/;
 const isAmex=n=>/\bamex\b|american express/.test(n);
 function classify(acc,date,label,extra,amount){
   const full=label+" "+(extra||""), n=norm(full);
@@ -1335,6 +1346,12 @@ main.addEventListener("click",async e=>{
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
   if(t.dataset.noskip){const r=S.recurring.find(x=>x.id===t.dataset.noskip);if(!r)return;
     await write(()=>S.db.doc("recurring/"+r.id).update({amounts:{...(r.amounts||{}),[CUR]:0}}),`${r.name} : rien ce mois-ci (modifiable dans le Prévisionnel)`);return}
+  if(t.dataset.mkcr){const x=repeatCands().find(x=>x.k===t.dataset.mkcr);if(!x)return;const f0=x.l[0];
+    // 1er paiement un peu différent, le mois d'avant (Amazon 4x : 37,98 puis 34,57)
+    const pre=(S.expRaw||[]).find(e=>!e.credit&&e.account===f0.account&&merchant(e.label)===x.m&&e.date.slice(0,7)===shiftM(f0.date.slice(0,7),-1)&&Math.abs(+e.amount-x.a)<=x.a*.2);
+    const ids=[...x.l,...(pre?[pre]:[])].map(e=>e.id);
+    await write(async()=>{for(const id of ids)await S.db.doc("expenses/"+id).update({credit:true,internal:true,planned:false,coveredBy:"Paiement en plusieurs fois",cat:"Crédits & dettes"})},`${x.m} : à ajouter ci-dessous avec le nombre de fois`);return}
+  if(t.dataset.nocr){const k=t.dataset.nocr;await write(()=>S.db.doc(mineDoc()).update({notCredit:[...new Set([...((S.mine&&S.mine.notCredit)||[]),k])]}),"Noté, je ne le proposerai plus");return}
   if(t.dataset.recacc){const[rid,acc]=t.dataset.recacc.split("|");const a=S.accounts.find(x=>x.id===acc);await write(()=>S.db.doc("recurring/"+rid).update({account:acc}),`Compte mis à jour : ${a?a.name:""}`);return}
   if(t.dataset.seenpick){const[rid,eid]=t.dataset.seenpick.split("|");const r=S.recurring.find(x=>x.id===rid),e=S.expenses.find(x=>x.id===eid);if(!r||!e)return;
     const k=e.date.slice(0,7),key=mKey(e.label).replace(/^((prlv|prelevement|sepa|europeen|ech|echeance)\s+)+/,""),ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};
@@ -1400,6 +1417,11 @@ main.addEventListener("change",async e=>{
     g.ops=g.ops.map(o=>{const c=classify(a,o.date,o.label,"",o.amount);return{...c,label:o.label,dup:o.dup,keep:o.dup?false:c.keep}});render();return}
   if(t.id==="iReview"){S.reviewImport=t.checked;try{localStorage.setItem("bf.review",t.checked?"1":"")}catch(_){}return}
   if(t.dataset.ecat){const e=S.expenses.find(x=>x.id===t.dataset.ecat);if(!e)return;const k=mKey(e.label),c=t.value;
+    // « Crédits & dettes » sur un achat : c'est une échéance (Amazon 4x…). On prend aussi les mêmes échéances des mois voisins, pas tous les achats du marchand
+    if(c==="Crédits & dettes"){const m=merchant(e.label),near=x=>!x.credit&&x.account===e.account&&merchant(x.label)===m&&Math.abs(+x.amount-+e.amount)<=+e.amount*.2;
+      const chain=[e];for(const dir of[-1,1]){let k0=e.date.slice(0,7);for(;;){k0=shiftM(k0,dir);const n=S.expenses.filter(x=>near(x)&&x.date.slice(0,7)===k0);if(n.length!==1)break;chain.push(n[0])}}
+      await write(async()=>{for(const x of chain)await S.db.doc("expenses/"+x.id).update({credit:true,internal:true,planned:false,coveredBy:"Paiement en plusieurs fois",cat:c,catFixed:true})},
+        `${chain.length} échéance${chain.length>1?"s":""} ${esc(m)} : ajoute-la dans Crédits avec le nombre de fois`);return}
     const same=S.expenses.filter(x=>x.id!==e.id&&!x.catFixed&&x.cat!==c&&mKey(x.label)===k);
     await write(()=>S.db.doc("expenses/"+e.id).update({cat:c,catFixed:true}));
     for(const x of same)await write(()=>S.db.doc("expenses/"+x.id).update({cat:c}));
