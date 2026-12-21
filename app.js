@@ -365,7 +365,7 @@ function deferredSources(){const out=[],last3=[1,2,3].map(i=>shiftM(CUR,-i)),sq=
 // zéro découvert, puis épargne au maximum : conseils tirés des comptes
 function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="joint"&&(!PRIV()||ownerOf(a)===S.me));
   const bad=accs.filter(a=>(a.balance!=null&&a.balance<0)||((f=>f&&f.end<0)(forecast(a))));
-  const ms=[1,2,3].map(i=>shiftM(CUR,-i)),spend=accs.map(a=>({a,v:ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&!e.internal&&!e.amex).reduce((s,e)=>s+(+e.amount||0),0)).reduce((s,x)=>s+x,0)/3})).filter(x=>x.v>=20).sort((x,y)=>y.v-x.v);
+  const ms=[1,2,3].map(i=>shiftM(CUR,-i)),spend=accs.filter(a=>!a.notDaily).map(a=>({a,v:ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&isBuy(e)).reduce((s,e)=>s+(+e.amount||0),0)).reduce((s,x)=>s+x,0)/3})).filter(x=>x.v>=20).sort((x,y)=>y.v-x.v);
   const mg=+(S.settings.margin??50),adv=marginAdvice(),pk=baseM(),pl=plan(pk);
   const W=PRIV()?MYW():null,sends=pl.accs.filter(x=>x.toSend>0&&(!PRIV()||ownerOf(x.a)===S.me||ownerOf(x.a)==="commun"));
   const left=[1,2,3].map(i=>monthData(shiftM(CUR,-i))).map(md=>W?md["reste"+W.toUpperCase()]:md.resteQ+md.resteJ).filter(x=>isFinite(x));
@@ -374,7 +374,7 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
   return `<div class="card"><h2>Zéro découvert, épargne au maximum</h2>
     <p class="small muted" style="margin:6px 0 10px">${bad.length?`${bad.map(a=>esc(a.name)).join(" et ")} ${bad.length>1?"sont":"est"} ou ${bad.length>1?"seront":"sera"} à découvert ce mois-ci. Touche « Pourquoi ? » sous l'alerte de l'Aperçu pour le détail. Voici comment l'éviter :`:"Pas de découvert en vue. Pour que ça dure et pour épargner le plus possible :"}</p>
     <div class="rows small" style="gap:10px">
-      ${spend.length>1?`<div><b>${++n}. Un seul compte pour le quotidien.</b> Tu paies des achats avec ${spend.length} comptes (${spend.map(x=>`${esc(x.a.name)} ~${eur(x.v,0)}/mois`).join(", ")}). Garde une seule carte pour les courses, l'essence et les loisirs, et laisse les autres comptes aux prélèvements : chacun reçoit alors juste ce qu'il faut, et rien ne vient le vider.</div>`:spend.length?`<div><b>${++n}. Le compte du quotidien.</b> ${esc(spend[0].a.name)} paie environ ${eur(spend[0].v,0)} d'achats par mois : ne lui rattache plus de prélèvements, ou fais-lui venir ce montant en plus.</div>`:""}
+      ${spend.length>1?`<div><b>${++n}. Un seul compte pour le quotidien.</b> Tu paies des achats avec ${spend.length} comptes (${spend.map(x=>`${esc(x.a.name)} ~${eur(x.v,0)}/mois <button class="btn small ghost" data-notdaily="${x.a.id}">Pas des achats</button>`).join(", ")}). Garde une seule carte pour les courses, l'essence et les loisirs, et laisse les autres comptes aux prélèvements : chacun reçoit alors juste ce qu'il faut, et rien ne vient le vider.</div>`:spend.length?`<div><b>${++n}. Le compte du quotidien.</b> ${esc(spend[0].a.name)} paie environ ${eur(spend[0].v,0)} d'achats par mois <button class="btn small ghost" data-notdaily="${spend[0].a.id}">Pas des achats</button> : ne lui rattache plus de prélèvements, ou fais-lui venir ce montant en plus.</div>`:""}
       ${adv>mg?`<div><b>${++n}. Une marge à la hauteur.</b> La marge de sécurité est de ${eur(mg,0)} par compte, mais jusqu'à ${eur(adv,0)} d'achats passent chaque mois sur un compte à prélèvements. <button class="btn small" data-setmargin="${adv}">Passer la marge à ${eur(adv,0)}</button></div>`:""}
       ${sends.length?`<div><b>${++n}. Des virements permanents le lendemain de la paie.</b> Programme-les une fois dans ta banque, et plus rien n'est oublié : ${sends.map(x=>`${esc(x.a.name)} ${eur(Math.ceil(x.toSend/10)*10,0)}`).join(", ")} (montants du Plan pour ${mLabel(pk).toLowerCase()}).</div>`:""}
       <div><b>${++n}. Les prélèvements regroupés juste après la paie.</b> Demande aux organismes (loyer, assurances, crédits) de prélever entre le 1er et le 10 : l'argent est là quand ils passent.</div>
@@ -1003,7 +1003,7 @@ function forecast(a){if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.
 // pourquoi ce compte est (ou sera) à découvert : ce qui est sorti en plus de ce que le plan prévoyait
 function overdraftWhy(a){const k=CUR,out=[],nm=id=>(S.recurring.find(r=>r.id===id)||{}).name||"?";
   const exp=S.expenses.filter(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===k);
-  const v=exp.filter(e=>!e.internal&&!e.amex);const vt=v.reduce((s,e)=>s+(+e.amount||0),0);
+  const v=exp.filter(isBuy);const vt=v.reduce((s,e)=>s+(+e.amount||0),0);
   if(vt>=1){const top=Object.entries(v.reduce((m,e)=>{const c=e.cat||"Autres";m[c]=(m[c]||0)+(+e.amount||0);return m},{})).sort((x,y)=>y[1]-x[1]).slice(0,3);
     out.push({t:`Dépenses du quotidien payées avec ce compte (${top.map(([c,x])=>`${esc(c)} ${eur(x,0)}`).join(", ")}) : le plan ne fait venir que l'argent des charges fixes et ${eur(+(S.settings.margin??50),0)} de marge.`,a:vt,fix:"spend"})}
   const paid=Object.entries(paidIn(k)).filter(([,p])=>p.acc===a.id);
@@ -1020,10 +1020,15 @@ function whyBox(a){const w=overdraftWhy(a);const sum=w.reduce((s,x)=>s+x.a,0);
   return `<details class="why"><summary>Pourquoi ?</summary><div class="rows small" style="margin-top:6px">${w.length?w.map(x=>`<div>• ${x.t}${x.a>=1?` <b class="amt">${eur(x.a,0)}</b>`:""}</div>`).join(""):`<div>Rien d'anormal vu ce mois-ci sur ce compte : le virement prévu dans le Plan n'a sans doute pas été fait en entier, ou un prélèvement n'a pas été importé.</div>`}
     ${sum>=1?`<div class="muted">Au total ${eur(sum,0)} sont sortis de ce compte en plus de ce que le Plan prévoyait.</div>`:""}
     <div><button class="btn small" data-go="analyse">Comment l'éviter</button></div></div></details>`}
+// un vrai achat (pas un virement entre comptes, ni le remboursement d'une carte à débit différé)
+const NOT_BUY=/^(vir|virement|transfer|transfert|to|envoi|payment|paiement a|paiement vers|retrait|exchanged)\b|american express|\bamex\b|boursorama|boursobank|revolut|carte ultim|card balance|top.?up|rechargement/;
+const isBuy=e=>!e.internal&&!e.amex&&!e.credit&&!/^(Virements|Épargne|Crédits & dettes)$/.test(e.cat||"")&&!NOT_BUY.test(norm(e.label||""))&&!ownRe().test(norm(e.label||""));
+const hasCharges=a=>S.recurring.some(r=>r.active&&!r.budget&&r.account===a.id);
 // marge conseillée : ce qui part en plus des charges, en moyenne, sur les comptes à découvert ces 3 derniers mois
-function marginAdvice(){const ms=[1,2,3].map(i=>shiftM(CUR,-i)),accs=S.accounts.filter(a=>!a.deferredCard&&(!PRIV()||ownerOf(a)!=="juliette"||S.me==="juliette"));
-  let worst=0;for(const a of accs){const per=ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&!e.internal&&!e.amex).reduce((s,e)=>s+(+e.amount||0),0));const avg=per.reduce((s,x)=>s+x,0)/ms.length;worst=Math.max(worst,avg)}
-  return Math.ceil(worst/10)*10}
+function marginAdvice(){const ms=[1,2,3].map(i=>shiftM(CUR,-i)),accs=S.accounts.filter(a=>!a.deferredCard&&!a.notDaily&&hasCharges(a)&&(!PRIV()||ownerOf(a)===S.me||ownerOf(a)==="commun"));
+  let worst=0;for(const a of accs){const per=ms.map(k=>S.expenses.filter(e=>e.account===a.id&&e.month===k&&isBuy(e)).reduce((s,e)=>s+(+e.amount||0),0));const avg=per.reduce((s,x)=>s+x,0)/ms.length;worst=Math.max(worst,avg)}
+  // au-delà de 300 €, ce n'est plus une marge : ce compte sert au quotidien (conseil n°1)
+  return worst>300?0:Math.ceil(worst/10)*10}
 // quitter une banque : ce qui passe encore par ce compte, et la marche à suivre
 function leaveBox(a){if(PRIV()&&ownerOf(a)!==S.me&&ownerOf(a)!=="commun")return "";
   const rec=S.recurring.filter(r=>r.active&&!r.budget&&r.account===a.id&&!finished(r));
@@ -1412,6 +1417,7 @@ main.addEventListener("click",async e=>{
   if(t.dataset.defamexrec){await write(()=>S.db.doc("recurring/"+t.dataset.defamexrec).update({active:false}),"Charge retirée du prévisionnel");return}
   if(t.dataset.recamt){const[rid,v]=t.dataset.recamt.split("|");const r=S.recurring.find(x=>x.id===rid);if(!r||!(+v>0))return;const am={...(r.amounts||{})};Object.keys(am).filter(k=>k>=CUR).forEach(k=>delete am[k]);
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
+  if(t.dataset.notdaily){const a=S.accounts.find(x=>x.id===t.dataset.notdaily);await write(()=>S.db.doc("accounts/"+a.id).update({notDaily:true}),`${a.name} : plus compté comme compte du quotidien`);return}
   if(t.dataset.setmargin){const v=+t.dataset.setmargin;await write(()=>S.db.doc("settings/main").update({margin:v}),`Marge de sécurité : ${eur(v,0)} par compte`);return}
   if(t.dataset.noskip){const r=S.recurring.find(x=>x.id===t.dataset.noskip);if(!r)return;
     await write(()=>S.db.doc("recurring/"+r.id).update({amounts:{...(r.amounts||{}),[CUR]:0}}),`${r.name} : rien ce mois-ci (modifiable dans le Prévisionnel)`);return}
