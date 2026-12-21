@@ -85,6 +85,7 @@ export async function handle(req: Request, env: Env, fetchFn: typeof fetch = fet
       if (!r.ok) {
         const m = String(d?.message || d?.detail || d?.error || r.status);
         if (r.status === 401 && /session|expired|revoked|consent/i.test(m)) throw new Fail("L'accord avec la banque a expiré : relie la banque à nouveau.", 409);
+        if (/interacting with aspsp|aspsp.*(unavailable|error)/i.test(m)) throw new Fail("La banque ne répond pas pour l'instant (elle limite aussi le nombre de lectures par jour) : réessaie plus tard.", 502);
         if (r.status === 429) throw new Fail("La banque limite le nombre de lectures : réessaie plus tard.", 429);
         throw new Fail("Enable Banking : " + m.slice(0, 200), 502);
       }
@@ -177,7 +178,7 @@ export async function handle(req: Request, env: Env, fetchFn: typeof fetch = fet
         ck = d.continuation_key || "";
       } while (ck && ++pages < 30);
       // certaines banques ne donnent les opérations en attente que si on les demande
-      if (!tx.some(t => t.status && t.status !== "BOOK")) {
+      if (body.pending && !tx.some(t => t.status && t.status !== "BOOK")) {
         try {
           const d = await eb(`/accounts/${uid}/transactions?date_from=${from}&transaction_status=PDNG`, {}, true);
           const key = (t: any) => t.entry_reference || [t.booking_date || t.transaction_date, t.transaction_amount?.amount, JSON.stringify(t.remittance_information)].join("|");

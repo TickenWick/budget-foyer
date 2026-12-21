@@ -1883,10 +1883,10 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
     // et toujours depuis le début du mois (moins quelques jours) : chaque prélèvement du mois est revu, les doublons sont écartés
     const som=new Date(CUR+"-01T00:00:00");som.setDate(som.getDate()-5);
     const from=new Date(l.last_sync?Math.min(Date.now()-10*864e5,new Date(l.last_sync)-10*864e5,som.getTime()):Date.now()-90*864e5).toISOString().slice(0,10);
-    try{const r=await bankCall("sync",{id:l.id,from});const acc=S.accounts.find(a=>a.id===l.account_id);
+    try{const acc=S.accounts.find(a=>a.id===l.account_id);const r=await bankCall("sync",{id:l.id,from,pending:!!(acc&&acc.deferredCard)});
       const ops=r.ops||[];if(acc&&acc.deferredCard){let old=[];
         // première fois : on remonte 4 mois pour retrouver les prélèvements de la carte (moyenne, mois sans détail)
-        if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-125*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
+        if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-85*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
         await keepCardInfo(acc,old.concat(ops),r.pending)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
       groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
         bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
