@@ -540,7 +540,7 @@ async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>e.date&&!amexFixed.has(e.id))){const n=norm(e.label||""),acc=S.accounts.find(a=>a.id===e.account);
     if(e.credit&&/^(vir|virement)\b/.test(n)&&ownRe().test(n)&&!matchRecurring(e.label,acc,{noName:true})){amexFixed.add(e.id);
       try{await S.db.doc("expenses/"+e.id).update({credit:false,internal:true,planned:false,coveredBy:null,cat:"Autres"})}catch(_){}}
-    else if(!e.credit&&acc&&REPAY.test(n)&&e.coveredBy==null){const r=matchRecurring(e.label,acc,{amount:+e.amount,date:e.date});if(r&&isCredit(r)){amexFixed.add(e.id);
+    else if(acc&&REPAY.test(n)&&!e.planned&&(!e.credit||e.coveredBy==="Paiement en plusieurs fois"||e.coveredBy==null)){const r=matchRecurring(e.label,acc,{amount:+e.amount,date:e.date});if(r&&isCredit(r)){amexFixed.add(e.id);
       try{await S.db.doc("expenses/"+e.id).update({credit:true,internal:true,planned:true,coveredBy:r.name,cat:"Crédits & dettes"});
         const k=e.date.slice(0,7);if(!paidIn(k)[r.id]){const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:{d:e.date,a:+e.amount,acc:e.account,...ow}}})}}catch(_){}}}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
@@ -1269,9 +1269,12 @@ async function recordSeen(groups){const by={};const taken=new Set();
     if(cur&&cur.d===o.date&&Math.abs(cur.a-o.amount)<0.005)continue;
     // plusieurs prélèvements de la même charge dans le mois (rare) : on additionne
     const prev=(by[k]&&by[k].paid[o.recId])||null;
+    // même argent vu sur deux comptes (virement du joint vers Revolut, puis l'échéance prélevée) : on garde le compte de la charge, une seule fois
+    {const ra=(S.recurring.find(r=>r.id===o.recId)||{}).account,ex=prev||cur;if(ex&&ex.acc&&g.acc&&ex.acc!==g.acc&&ex.d!==o.date){if(!(g.acc===ra&&ex.acc!==ra))continue;if(prev){delete by[k].paid[o.recId]}}}
+    const prev2=(by[k]&&by[k].paid[o.recId])||null;
     // « o » : à qui est la charge (une charge perso est rangée dans la fiche privée du mois)
     const rp=(S.recurring.find(r=>r.id===o.recId)||{}).payer,ow=rp&&rp!=="commun"?{o:rp}:{};
-    (by[k]=by[k]||{paid:{},inc:{}}).paid[o.recId]=prev&&prev.d!==o.date?{d:o.date,a:Math.round((prev.a+o.amount)*100)/100,acc:g.acc,...ow}:{d:o.date,a:o.amount,acc:g.acc,...ow}}
+    (by[k]=by[k]||{paid:{},inc:{}}).paid[o.recId]=prev2&&prev2.d!==o.date?{d:o.date,a:Math.round((prev2.a+o.amount)*100)/100,acc:g.acc,...ow}:{d:o.date,a:o.amount,acc:g.acc,...ow}}
   for(const g of groups){if(!g.inc||!g.inc.length)continue;const acc=S.accounts.find(a=>a.id===g.acc);if(!acc)continue;const own=ownerOf(acc);if(own==="commun")continue;const W=own==="juliette"?"j":"q";
     const key=((S.mine&&S.mine.salaryKey)||S.settings.salaryKey||{})[W];
     const cands=g.inc.filter(o=>o.amount>=500&&!SAL_NOT.test(norm(o.label+" "+(o.extra||"")))).map(o=>({...o,score:key&&mKey(o.label)===key?3:SAL_YES.test(norm(o.label+" "+(o.extra||"")))?2:acc.salary&&o.amount>=800?1:0})).filter(o=>o.score>0||o.amount>=800);
@@ -1678,7 +1681,7 @@ function bkPeek(pk){if(pk.err)return `<p class="notice small" style="margin-top:
     <div class="rows small">${pk.ops.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(o=>`<div class="row"><span><span class="num muted">${dmy(o.date)}</span> ${esc(o.label)}${o.extra?` <span class="muted">· ${esc(o.extra)}</span>`:""}</span><span class="amt" style="color:${o.amount>0?"var(--good)":"inherit"}">${eur(o.amount)}</span></div>`).join("")||`<div class="row"><span class="muted">Aucune opération partagée.</span></div>`}</div>`}
 function vBank(){if(!bankOn())return "";const B=S.bank;
   const ready=B.links.filter(l=>(l.account_id&&l.account_id!=="-")||isPP(l));
-  const opts=l=>`<option value="">Choisir le compte…</option>${S.accounts.map(a=>`<option value="${a.id}"${l.account_id===a.id?" selected":""}>${esc(a.name)}</option>`).join("")}<option value="-"${l.account_id==="-"?" selected":""}>Ne pas importer</option>`;
+  const opts=l=>`<option value="">Choisir le compte…</option>${S.accounts.map(a=>`<option value="${a.id}"${l.account_id===a.id?" selected":""}>${esc(a.name)}</option>`).join("")}<option value="+">+ Nouveau compte « ${esc(l.aspsp_name)} »</option><option value="-"${l.account_id==="-"?" selected":""}>Ne pas importer</option>`;
   const last=ready.map(l=>l.last_sync).filter(Boolean).sort().pop();
   const banks=B.pick&&B.banks?B.banks.filter(b=>!B.q||norm(b.name).includes(norm(B.q))).slice(0,40):[];
   return `<div class="card" id="bankCard"><div class="head"><h2>Banques en direct</h2>${last?`<span class="small muted">synchro ${new Date(last).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})} à ${new Date(last).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</span>`:""}</div>
@@ -1784,7 +1787,12 @@ async function bankAuto(){const B=S.bank;if(!bankOn()||B.busy||S.import||S.impor
   try{localStorage.setItem("bf.bankAuto",String(Date.now()))}catch(_){}
   await bankSync(true)}
 main.addEventListener("change",async e=>{const t=e.target;if(!t.dataset.bkmap)return;
-  try{const r=await bankCall("map",{id:t.dataset.bkmap,account:t.value||null});const l=S.bank.links.find(x=>x.id===t.dataset.bkmap);if(l)Object.assign(l,r.link);toast(t.value==="-"?"Ce compte ne sera pas importé":"Compte associé")}catch(err){S.bank.err=err.message}render()});
+  if(t.value==="+"){const l=S.bank.links.find(x=>x.id===t.dataset.bkmap);const joint=/joint|commun/i.test(l&&l.label||"");
+    const id=norm((l&&l.aspsp_name)||"compte").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,20)+"-"+Math.random().toString(36).slice(2,6);
+    const ok=await write(()=>S.db.doc("accounts/"+id).set({name:(l&&l.aspsp_name)||"Nouveau compte",bank:(l&&l.aspsp_name)||"",kind:joint?"joint":"perso",owner:joint?"commun":(S.me||"quentin"),order:Date.now()}),`Compte « ${(l&&l.aspsp_name)||""} » créé`);
+    if(!ok){render();return}t.dataset.newacc=id}
+  const accV=t.value==="+"?t.dataset.newacc:t.value;
+  try{const r=await bankCall("map",{id:t.dataset.bkmap,account:accV||null});const l=S.bank.links.find(x=>x.id===t.dataset.bkmap);if(l)Object.assign(l,r.link);toast(t.value==="-"?"Ce compte ne sera pas importé":"Compte associé")}catch(err){S.bank.err=err.message}render()});
 main.addEventListener("input",e=>{if(e.target.id!=="bkQ")return;S.bank.q=e.target.value;const pos=e.target.selectionStart;render();const el=document.getElementById("bkQ");if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(_){}}});
 applyTheme();
 render();
