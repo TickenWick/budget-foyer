@@ -534,6 +534,12 @@ async function fixAmex(){if(!S.db)return;
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
   for(const e of (S.expRaw||[]).filter(e=>!e.credit&&!e.amex&&e.date&&!amexFixed.has(e.id)&&LENDERS.test(norm(e.label||""))&&!matchRecurring(e.label))){amexFixed.add(e.id);
     try{await S.db.doc("expenses/"+e.id).update({credit:true,internal:true,planned:false,coveredBy:"Paiement en plusieurs fois",cat:"Crédits & dettes"})}catch(_){}}
+  // virement entre ses propres comptes pris pour une échéance de prêt ; « repayment » Revolut pris pour une dépense
+  for(const e of (S.expRaw||[]).filter(e=>e.date&&!amexFixed.has(e.id))){const n=norm(e.label||""),acc=S.accounts.find(a=>a.id===e.account);
+    if(e.credit&&/^(vir|virement)\b/.test(n)&&ownRe().test(n)&&!matchRecurring(e.label,acc,{noName:true})){amexFixed.add(e.id);
+      try{await S.db.doc("expenses/"+e.id).update({credit:false,internal:true,planned:false,coveredBy:null,cat:"Autres"})}catch(_){}}
+    else if(!e.credit&&!e.internal&&acc&&REPAY.test(n)){const r=matchRecurring(e.label,acc);if(r&&isCredit(r)){amexFixed.add(e.id);
+      try{await S.db.doc("expenses/"+e.id).update({credit:true,internal:true,planned:true,coveredBy:r.name,cat:"Crédits & dettes"})}catch(_){}}}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
   const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
   if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
@@ -1070,8 +1076,12 @@ function guessCat(l){const n=norm(l);for(const[c,r]of RULES)if(r.test(n))return 
 // fournisseurs courants : le libellé du prélèvement porte le nom du fournisseur, pas « eau » ou « électricité »
 const PROVIDERS=[[/\beau\b|eaux/,/suez|veolia|\bsaur\b|eau de |eaux de |regie des eaux|\bsede\b|\bstgs\b/],[/electri|\bgaz\b|energie/,/\bedf\b|engie|totalenergies|total energies|ekwateur|ohm energie|mint energie|\beni\b|vattenfall/],
   [/internet|box|fibre|mobile|forfait|telephone/,/\bfree\b|free mobile|\bsfr\b|\borange\b|bouygues|\bsosh\b|red by sfr|\bb and you\b/],[/habitation|\bmrh\b/,/maif|macif|matmut|groupama|axa|pacifica|allianz|\bmaaf\b|\bgmf\b/]];
-function matchRecurring(l,acc){const n=norm(l),byName=r=>r.active&&!r.budget&&norm(r.name).length>2&&new RegExp("\\b"+norm(r.name).replace(/^pret /,"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b").test(n);
-  return S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))))||S.recurring.find(r=>byName(r)&&(!acc||!r.account||r.account===acc.id))||(acc?S.recurring.find(r=>byName(r)&&sameSide(r.account,acc.id)):null)||byProvider(n,acc)}
+const REPAY=/^(loan )?repayment\b|\bloan repayment\b|remboursement( de)? pret|echeance pret|\bech pret\b/;
+function matchRecurring(l,acc,opt={}){const n=norm(l),byName=r=>r.active&&!r.budget&&norm(r.name).length>2&&new RegExp("\\b"+norm(r.name).replace(/^pret /,"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b").test(n);
+  const byMatch=S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))));if(byMatch||opt.noName)return byMatch||null;
+  if(acc&&REPAY.test(n)){const bw=norm((acc.bank||"")+" "+acc.name).split(/\s+/).filter(w=>w.length>=4&&!/^(compte|perso|joint|courant)$/.test(w));
+    const c=S.recurring.filter(r=>r.active&&isCredit(r)&&(r.account===acc.id||bw.some(w=>norm(r.name).includes(w))));if(c.length===1)return c[0]}
+  return S.recurring.find(r=>byName(r)&&(!acc||!r.account||r.account===acc.id))||(acc?S.recurring.find(r=>byName(r)&&sameSide(r.account,acc.id)):null)||byProvider(n,acc)}
 function byProvider(n,acc){const P=PROVIDERS.filter(([,re])=>re.test(n));if(!P.length)return null;
   const c=S.recurring.filter(r=>r.active&&!r.budget&&!(r.match||[]).length&&P.some(([nm])=>nm.test(norm(r.name)))&&(!acc||!r.account||r.account===acc.id||sameSide(r.account,acc.id)));
   return c.length===1?c[0]:null}
@@ -1127,7 +1137,8 @@ function classify(acc,date,label,extra,amount){
     return{date,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`,amount,cat:"Autres",payer:own==="commun"?"commun":own==="juliette"?"juliette":"quentin",rec:null,recId:null,internal:false,bnpl:false,dup:false,keep:true,amex:true,month:pk}}
   // charge fixe : reconnue par son libellé, ou par son montant sur le même compte (prélèvement, ou à 3 jours près de sa date)
   const byAmt=()=>acc&&S.recurring.find(r=>r.active&&r.account===acc.id&&Math.abs(amtFor(r,date.slice(0,7))-amount)<0.01&&(/^(prlv|prelevement|ech)|apple com|google|paypal europe/.test(n)||(r.day&&Math.abs(+r.day-+date.slice(8))<=3)));
-  let rec=matchRecurring(full,acc)||byAmt();
+  const ownVir=/^(vir|virement)\b/.test(norm(label))&&ownRe().test(n);
+  let rec=matchRecurring(full,acc,{noName:ownVir})||(ownVir?null:byAmt());
   // un organisme de paiement fractionné (PayPal 4x, Klarna…) porte plusieurs achats : il faut aussi le bon montant
   if(BNPL_IMP.test(n)||/paypal/.test(n)){const k=date.slice(0,7),near=r=>[k,shiftM(k,-1),shiftM(k,1)].some(m=>Math.abs((amtFor(r,m)||+r.amount||0)-amount)<1);
     if(rec&&!near(rec)){const w=norm(rec.name).split(" ")[0],fam=S.recurring.filter(r=>r.active&&norm(r.name).split(" ")[0]===w),k0=date.slice(0,7),d0=amtFor(rec,k0)||+rec.amount||0;
