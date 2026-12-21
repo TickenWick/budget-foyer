@@ -1874,7 +1874,9 @@ async function bankFinish(pend,code,error){
     S.bank.msg=`${bk} relié : ${n} compte${n>1?"s":""}.${S.bank.links.some(l=>!l.account_id)?"":" Tu peux synchroniser."}`}
   catch(e){S.bank.err=/code|invalid|expired|used/i.test(e.message)?"Ce retour de banque a déjà été utilisé ou a expiré : recommence la liaison (Relier une banque).":e.message}
   S.bank.busy="";render()}
-async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=>l.account_id&&l.account_id!=="-"&&S.accounts.some(a=>a.id===l.account_id));
+// la banque limite les lectures par jour : après un refus, la synchro automatique laisse cette liaison au repos 12 h
+const bkBusyKey=id=>"bf.bkRefus."+id,bkRested=l=>{let t=0;try{t=+localStorage.getItem(bkBusyKey(l.id))||0}catch(_){}return Date.now()-t>12*36e5};
+async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=>l.account_id&&l.account_id!=="-"&&S.accounts.some(a=>a.id===l.account_id)&&(!auto||bkRested(l)));
   const pp=B.links.filter(l=>isPP(l)&&(!l.account_id||l.account_id==="-")&&(bkDays(l)==null||bkDays(l)>=0));if(!ready.length&&!pp.length)return;
   B.busy=auto?"Synchronisation automatique…":"Lecture des comptes…";B.err="";B.msg="";if(!auto){S.import=null;S.importDone=null}render();
   const groups=[],errs=[];S._learn=learnedCats();
@@ -1891,7 +1893,8 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
       groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
         bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
       l.last_sync=new Date().toISOString()}
-    catch(e){errs.push(`${l.aspsp_name}${l.label?" · "+l.label:""} : ${e.message}`)}}
+    catch(e){if(/ne répond pas|limite/i.test(e.message||""))try{localStorage.setItem(bkBusyKey(l.id),String(Date.now()))}catch(_){}
+      if(!auto)errs.push(`${l.aspsp_name}${l.label?" · "+l.label:""} : ${e.message}`)}}
   for(const g of groups){const a=S.accounts.find(x=>x.id===g.acc);g.balNewer=!!(g.bal&&(!a||!a.updatedAt||g.bal.date>=String(a.updatedAt).slice(0,10)))}
   await markDuplicates(groups);
   B.busy="";B.err=errs.join(" · ");
