@@ -335,7 +335,7 @@ function goalCard(A,sk){
       <label>Déjà de côté<input id="gSaved" type="number" step="0.01" inputmode="decimal" placeholder="0"></label>
       <label>Pour quand<input id="gDeadline" type="month" value="${shiftM(A.bm,11)}"></label>
       <div id="gMax" class="small" style="grid-column:1/-1">${(()=>{const mx=maxBy(shiftM(A.bm,11),"commun");return mx?`Au maximum d'ici ${mLabel(shiftM(A.bm,11)).toLowerCase()} : <b>${eur(mx.tot,0)}</b>`:""})()}</div>
-      <label>Pour qui<select id="gPayer"><option value="commun">Commun (partagé ${Math.round(sq*100)}/${100-Math.round(sq*100)})</option><option value="quentin">Quentin</option><option value="juliette">Juliette</option></select></label>
+      <label>Pour qui<select id="gPayer"><option value="commun">Commun (partagé ${Math.round(sq*100)}/${100-Math.round(sq*100)})</option>${["quentin","juliette"].filter(w=>!PRIV()||w===S.me).map(w=>`<option value="${w}">${PAYERS[w]}</option>`).join("")}</select></label>
       <label>Placé sur <span class="small">(facultatif)</span><input id="gPlace" placeholder="Livret A"></label>
       <p class="small muted" style="grid-column:1/-1;margin:0">Le maximum, mois par mois jusqu'à la date : revenus du prévisionnel, moins les charges fixes du prévisionnel (crédits qui se terminent compris), moins l'indispensable${(S._ess&&S._ess.list.length)?` (${S._ess.list.map(x=>`${esc(x.t.toLowerCase())} ${eur(x.v,0)}`).join(", ")} par mois, d'après tes relevés)`:" (carburant…)"}, moins vos autres objectifs. Fast-food, restos, shopping, péage et loisirs ne sont pas gardés : ce que vous y dépensez sort de ce maximum.</p>
       <button class="btn primary" type="submit">Créer</button>
@@ -882,8 +882,8 @@ function vApercu(){
 }
 function vFixes(){
   const md=monthData(S.month);
-  const groups=["commun","quentin","juliette"];
-  const f=S.payFilter;
+  const groups=PRIV()?["commun",S.me||"quentin"]:["commun","quentin","juliette"];
+  const f=groups.includes(S.payFilter)?S.payFilter:"tous";
   const list=S.recurring.filter(r=>!finished(r)).sort((a,b)=>(a.order||0)-(b.order||0));
   const accOpts=v=>`<option value="">—</option>`+S.accounts.map(a=>`<option value="${a.id}" ${a.id===v?"selected":""}>${esc(a.name)}</option>`).join("");
   const tot=p=>S.recurring.filter(r=>r.active&&r.payer===p).reduce((a,r)=>a+(+r.amount||0),0);
@@ -937,7 +937,7 @@ function vDepenses(){
       <label>Montant<input id="eAmt" type="number" step="0.01" inputmode="decimal" required placeholder="0,00"></label>
       <label>Libellé<input id="eLbl" required placeholder="Carrefour"></label>
       <label>Catégorie<select id="eCat">${CATS.map(c=>`<option ${c==="Courses"?"selected":""}>${c}</option>`).join("")}</select></label>
-      <label>Payé par<select id="ePayer">${["quentin","juliette","commun"].map(w=>`<option value="${w}" ${(S.me||"quentin")===w?"selected":""}>${PAYERS[w]}</option>`).join("")}</select></label>
+      <label>Payé par<select id="ePayer">${["quentin","juliette","commun"].filter(w=>!PRIV()||w!==OTHER()).map(w=>`<option value="${w}" ${(S.me||"quentin")===w?"selected":""}>${PAYERS[w]}</option>`).join("")}</select></label>
       <label>Compte<select id="eAcc">${S.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
       <label>Date<input id="eDate" type="date" value="${today}"></label>
       <button class="btn primary" type="submit">Ajouter</button>
@@ -947,7 +947,7 @@ function vDepenses(){
     <form class="form" id="budForm" style="margin-top:14px"><label>Catégorie<select id="bCat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></label><label>Budget mensuel<input id="bAmt" type="number" step="1" inputmode="decimal" placeholder="0 pour retirer"></label><button class="btn" type="submit">Définir</button></form></div>`:""}
   ${im?importPreview():""}
   <div class="card"><div class="head"><h2>${mLabel(S.month)}</h2>
-    <div class="seg" role="group" aria-label="Payé par">${["tous","quentin","juliette","commun"].map(g=>`<button data-ef="${g}" aria-pressed="${ef===g}">${g==="tous"?"Tous":PAYERS[g]}</button>`).join("")}</div>
+    <div class="seg" role="group" aria-label="Payé par">${["tous","quentin","juliette","commun"].filter(w=>!PRIV()||w!==OTHER()).map(g=>`<button data-ef="${g}" aria-pressed="${ef===g}">${g==="tous"?"Tous":PAYERS[g]}</button>`).join("")}</div>
     <span class="amt">${eur(exp.filter(e=>!e.internal).reduce((s,e)=>s+(+e.amount||0),0))}</span></div>
     ${exp.length?`<div class="tablebox" style="margin-top:10px"><table class="rt rt-exp"><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Payé par</th><th>Compte</th><th class="r">Montant</th><th></th></tr></thead><tbody>
     ${exp.map(e=>`<tr class="${e.internal?"off":""}${e.payer==="juliette"?" jrow":""}"><td class="num small a-date">${e.date.slice(8,10)}/${e.date.slice(5,7)}</td><td class="a-label">${esc(e.label)}${e.coveredBy?` <span class="pill c">compté dans : ${esc(e.coveredBy)}</span>`:e.internal?` <span class="pill">virement interne</span>`:""}</td><td class="small a-cat">${e.internal?`<span class="muted">${esc(e.cat)}</span>`:`<select class="accsel" data-ecat="${e.id}" aria-label="Catégorie de ${esc(e.label)}">${CATS.map(c=>`<option ${c===e.cat?"selected":""}>${c}</option>`).join("")}</select>`}</td><td class="a-payer"><span class="pill ${e.payer==="commun"?"c":e.payer==="quentin"?"q":"j"}" ${e.payerAuto?'title="Partagé automatiquement (règle par catégorie)"':""}>${PAYERS[e.payer]||"—"}${e.payerAuto?" ·auto":""}</span></td><td class="small muted a-acc">${esc(accName(e.account))}</td><td class="amt a-amt">${eur(e.amount)}</td><td class="a-del">${delBtn(`data-dexp="${e.id}"`,"e:"+e.id,"Supprimer "+e.label)}</td></tr>`).join("")}
