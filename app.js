@@ -386,7 +386,7 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
 // total d'un mois de carte, et qui doit quoi : à moi, commun (partagé), à l'autre (elle/il me rembourse)
 function splitBox(l,k,st,sq){if(!l.length)return "";const A=e=>+e.amount||0,me=S.me||"quentin",ot=OTHER(),T=l.reduce((t,e)=>t+A(e),0);
   const g={moi:l.filter(e=>e.payer!=="commun"&&e.payer!==ot),commun:l.filter(e=>e.payer==="commun"),autre:l.filter(e=>e.payer===ot)},S_=x=>x.reduce((t,e)=>t+A(e),0);
-  const shO=me==="quentin"?1-sq:sq,owe=S_(g.autre)+S_(g.commun)*shO,on=PAYERS[ot]||"l'autre",line=(t,x,c)=>x.length?`<details class="pdet"><summary class="catbar"><span>${t}</span><span class="amt small">${eur(S_(x))}${c?` <span class="muted">${c}</span>`:""}</span></summary><div class="rows small" style="margin:6px 0">${x.sort((p,q)=>p.date<q.date?-1:1).map(e=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.nodetail?esc(e.label):`${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">${esc(e.cat||"")}${e.pending?" · en attente":""}</span>`}</span><span class="amt">${eur(A(e))}</span></div>`).join("")}</div></details>`:"";
+  const shO=me==="quentin"?1-sq:sq,owe=S_(g.autre)+S_(g.commun)*shO,on=PAYERS[ot]||"l'autre",line=(t,x,c)=>x.length?`<details class="pdet"><summary class="catbar"><span>${t}</span><span class="amt small">${eur(S_(x))}${c?` <span class="muted">${c}</span>`:""}</span></summary><div class="rows small" style="margin:6px 0">${x.sort((p,q)=>p.date<q.date?-1:1).map(e=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.nodetail?esc(e.label):`${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">${esc(e.cat||"")}${e.pending?" · en attente":""}</span>`}</span><span style="display:flex;gap:6px;align-items:center;white-space:nowrap;flex:none">${e.nodetail?"":payerSel(e,e.pending?`data-encpay="${esc(e.account+"§"+e.key)}"`:"")}<span class="amt">${eur(A(e))}</span></span></div>`).join("")}</div></details>`:"";
   return `<div class="card" style="margin:0 0 10px;padding:12px 14px;box-shadow:none"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Achats de ${MN[+k.slice(5)-1].toLowerCase()}</b><span class="small muted">${st}${k===CUR?"":`, en ${MN[+shiftM(k,1).slice(5)-1].toLowerCase()}`}</span></div>
     <div style="font-size:26px;font-weight:700;margin:4px 0" class="amt">${eur(T)}</div>
     ${line("À toi",g.moi)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${line(`Pour ${on}`,g.autre)}
@@ -1049,11 +1049,15 @@ function vDepenses(){
     <div class="seg" role="group" aria-label="Payé par">${["tous","quentin","juliette","commun"].filter(w=>!PRIV()||w!==OTHER()).map(g=>`<button data-ef="${g}" aria-pressed="${ef===g}">${g==="tous"?"Tous":PAYERS[g]}</button>`).join("")}</div>
     <span class="amt">${eur(exp.filter(e=>!e.internal).reduce((s,e)=>s+(+e.amount||0),0))}</span></div>
     ${exp.length?`<div class="tablebox" style="margin-top:10px"><table class="rt rt-exp"><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Payé par</th><th>Compte</th><th class="r">Montant</th><th></th></tr></thead><tbody>
-    ${exp.map(e=>`<tr class="${e.internal?"off":""}${e.payer==="juliette"?" jrow":""}"><td class="num small a-date">${e.date.slice(8,10)}/${e.date.slice(5,7)}</td><td class="a-label">${esc(e.label)}${e.coveredBy?` <span class="pill c">compté dans : ${esc(e.coveredBy)}</span>`:e.internal?` <span class="pill">virement interne</span>`:""}</td><td class="small a-cat">${e.internal?`<span class="muted">${esc(e.cat)}</span>`:`<select class="accsel" data-ecat="${e.id}" aria-label="Catégorie de ${esc(e.label)}">${CATS.map(c=>`<option ${c===e.cat?"selected":""}>${c}</option>`).join("")}</select>`}</td><td class="a-payer"><span class="pill ${e.payer==="commun"?"c":e.payer==="quentin"?"q":"j"}" ${e.payerAuto?'title="Partagé automatiquement (règle par catégorie)"':""}>${PAYERS[e.payer]||"—"}${e.payerAuto?" ·auto":""}</span></td><td class="small muted a-acc">${esc(accName(e.account))}</td><td class="amt a-amt">${eur(e.amount)}</td><td class="a-del">${delBtn(`data-dexp="${e.id}"`,"e:"+e.id,"Supprimer "+e.label)}</td></tr>`).join("")}
+    ${exp.map(e=>`<tr class="${e.internal?"off":""}${e.payer==="juliette"?" jrow":""}"><td class="num small a-date">${e.date.slice(8,10)}/${e.date.slice(5,7)}</td><td class="a-label">${esc(e.label)}${e.coveredBy?` <span class="pill c">compté dans : ${esc(e.coveredBy)}</span>`:e.internal?` <span class="pill">virement interne</span>`:""}</td><td class="small a-cat">${e.internal?`<span class="muted">${esc(e.cat)}</span>`:`<select class="accsel" data-ecat="${e.id}" aria-label="Catégorie de ${esc(e.label)}">${CATS.map(c=>`<option ${c===e.cat?"selected":""}>${c}</option>`).join("")}</select>`}</td><td class="a-payer">${payerSel(e)}</td><td class="small muted a-acc">${esc(accName(e.account))}</td><td class="amt a-amt">${eur(e.amount)}</td><td class="a-del">${delBtn(`data-dexp="${e.id}"`,"e:"+e.id,"Supprimer "+e.label)}</td></tr>`).join("")}
     </tbody></table></div>`:`<div class="empty" style="margin-top:10px">Aucune dépense en ${mLabel(S.month).toLowerCase()}. Ajoute-en une au-dessus, ou importe un relevé depuis l'onglet Comptes.</div>`}
   </div>`;
 }
 const ownerOf=a=>a.owner||(a.kind==="joint"?"commun":"quentin");
+// à qui est une dépense : modifiable partout. Sur son propre compte, on peut l'attribuer à l'autre (elle reste visible par les deux)
+function payerSel(e,attr){const acc=S.accounts.find(a=>a.id===e.account),mine=!PRIV()||!acc||ownerOf(acc)===S.me||ownerOf(acc)==="commun";
+  const opts=["quentin","juliette","commun"].filter(w=>!PRIV()||mine||w!==OTHER()||e.payer===w);
+  return `<select class="accsel paysel ${e.payer==="commun"?"c":e.payer==="juliette"?"j":"q"}" ${attr||`data-epay="${esc(e.id)}"`} aria-label="À qui est ${esc(e.label)}">${opts.map(w=>`<option value="${w}" ${e.payer===w?"selected":""}>${w==="commun"?"Commun":PAYERS[w]}</option>`).join("")}</select>`}
 function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</span>`:b==="Boursorama"?`<span class="bank bo">BO</span>`:`<span class="bank re">R</span>`}
 // solde prévu en fin de mois civil : solde connu ce mois-ci moins les prélèvements encore à passer (plan de virements)
 // carte à débit différé : son « solde » est l'encours des achats, prélevé ensuite sur le compte : pas de prévision de découvert
@@ -1065,12 +1069,14 @@ async function keepCardInfo(a,ops,pending,lid){const deb={...(a.debits||{})};
   // la carte et le compte sont deux liaisons pour la même fiche : chacune garde ses achats en attente
   const up={debits:deb};if(enc)Object.assign(up,{encoursBy:{[lid||"x"]:enc},encoursAt:new Date().toISOString()});
   try{await S.db.doc("accounts/"+a.id).update(up)}catch(_){}}
+const carried=new Set();function carryPayer(e,w){if(carried.has(e.id)||!S.db)return;carried.add(e.id);setTimeout(()=>S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true}).catch(()=>{}),0)}
 // tous les achats d'une carte différée : ceux enregistrés, les achats en attente pas encore enregistrés, et ce qui manque au relevé
 function cardOps(a){const A=e=>+e.amount||0;
   const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&!DEBIT_RE.test(norm(e.label||"")));
   const near=(e,o)=>Math.abs(A(e)-o.amount)<0.01&&Math.abs(new Date(e.date)-new Date(o.date))<=8*864e5;
   const pend=[...(a.encours||[]),...Object.values(a.encoursBy||{}).flat()].filter((o,i,arr)=>arr.findIndex(x=>x.date===o.date&&x.amount===o.amount&&x.label===o.label)===i);
-  const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,pending:true}});
+  const ek=o=>(o.date+"|"+o.amount+"|"+norm(o.label||"").slice(0,24)).replace(/[.§~$#\[\]/]/g,"_"),ep=a.encPayer||{};
+  const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);const w=ep[ek(o)];if(w&&m.payer!==w&&!m.payerSet)carryPayer(m,w);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,key:ek(o),date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ep[ek(o)]||(ownerOf(a)==="commun"?"commun":ownerOf(a)),account:a.id,pending:true}});
   const all=L.concat(enc);
   for(const[dm,D]of Object.entries(a.debits||{})){const pm=shiftM(dm,-1),got=all.filter(e=>e.date.slice(0,7)===pm).reduce((t,e)=>t+A(e),0);
     if(D-got>=5)all.push({id:"gap"+pm,date:pm+"-28",month:pm,label:"Achats sans détail (d'après le prélèvement de la carte)",amount:Math.round((D-got)*100)/100,cat:"Sans détail",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,nodetail:true})}
@@ -1580,6 +1586,10 @@ main.addEventListener("change",async e=>{
   if(t.dataset.ga!=null){const g=S.import.groups[+t.dataset.ga];g.acc=t.value;const a=S.accounts.find(x=>x.id===g.acc);
     g.ops=g.ops.map(o=>{const c=classify(a,o.date,o.label,"",o.amount);return{...c,label:o.label,dup:o.dup,keep:o.dup?false:c.keep}});render();return}
   if(t.id==="iReview"){S.reviewImport=t.checked;try{localStorage.setItem("bf.review",t.checked?"1":"")}catch(_){}return}
+  if(t.dataset.epay){const e=S.expenses.find(x=>x.id===t.dataset.epay);if(!e)return;const w=t.value;
+    await write(()=>S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true}),`${w==="commun"?"Commun":"À "+PAYERS[w]} : ${esc(merchant(e.label)||e.label)}`);return}
+  if(t.dataset.encpay){const[aid,key]=t.dataset.encpay.split("§");const w=t.value;
+    await write(()=>S.db.doc("accounts/"+aid).update({encPayer:{[key]:w}}),`${w==="commun"?"Commun":"À "+PAYERS[w]} (achat en attente)`);return}
   if(t.dataset.ecat){const e=S.expenses.find(x=>x.id===t.dataset.ecat);if(!e)return;const k=mKey(e.label),c=t.value;
     // « Crédits & dettes » sur un achat : c'est une échéance (Amazon 4x…). On prend aussi les mêmes échéances des mois voisins, pas tous les achats du marchand
     if(c==="Crédits & dettes"){const m=merchant(e.label),near=x=>!x.credit&&x.account===e.account&&merchant(x.label)===m&&Math.abs(+x.amount-+e.amount)<=+e.amount*.2;
