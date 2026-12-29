@@ -87,7 +87,7 @@ const expOps=(l,sh)=>l.slice().sort((a,b)=>String(b.date).localeCompare(String(a
 function catDetail(md,c){return opRows([...itemOps(md,i=>i.cat===c),...expOps(md.exp.filter(e=>(e.cat||"Autres")===c))])}
 const detAlert=(key,t,head,body)=>`<details class="alert pdet" style="--ac:var(--${t});display:block" ${dk(key)}><summary><span>${head} <span class="seed">voir le détail</span></span></summary>${body}</details>`;
 /* ---------- suivi des prélèvements (vus sur les relevés ou la banque en direct) ---------- */
-const paidIn=k=>(S.months[k]&&S.months[k].paid)||{};
+const paidIn=k=>Object.fromEntries(Object.entries((S.months[k]&&S.months[k].paid)||{}).filter(([,v])=>v));
 const payMonth=d=>+String(d).slice(8,10)>=20?shiftM(String(d).slice(0,7),1):String(d).slice(0,7);
 // date jusqu'à laquelle les opérations du compte sont connues (dernière synchro ou dernier relevé)
 function knownUntil(accId){const a=S.accounts.find(x=>x.id===accId);const l=(S.bank.links||[]).filter(x=>x.account_id===accId&&x.last_sync).map(x=>x.last_sync).sort().pop();
@@ -633,6 +633,10 @@ async function fixAmex(){if(!S.db)return;
         if(!pd||(other&&pd.acc===e.account)){const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{};await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:other?{d:e.date,a:amtFor(r,k)||+e.amount,acc:r.account,via:e.account,...ow}:{d:e.date,a:+e.amount,acc:e.account,...ow}}})}}catch(_){}}}}
   // mes achats payés avec le compte de l'autre : on les partage pour qu'il/elle les voie (ce que je lui dois)
   if(PRIV())for(const e of (S.expRaw||[]).filter(e=>e.payer===S.me&&!amexFixed.has("sh"+e.id))){const ao=window.BF_accOwner(e.account);if(ao&&ao!=="commun"&&ao!==S.me){amexFixed.add("sh"+e.id);try{await S.db.doc("expenses/"+e.id).update({sharedWith:ao})}catch(_){}}}
+  // paiement compté sur la mauvaise des deux charges du même nom (247 € sur le prêt de 104 €) : on le déplace
+  for(const[k,m]of Object.entries(S.months||{})){if(k<shiftM(CUR,-3))continue;for(const[id,pd]of Object.entries(m.paid||{})){const r=S.recurring.find(x=>x.id===id);if(!r||!pd||amexFixed.has("sib"+k+id))continue;
+    const r2=sibByAmt(r,pd.a,pd.d);if(r2.id!==r.id&&!(m.paid||{})[r2.id]){amexFixed.add("sib"+k+id);
+      try{await S.db.doc("months/"+k).update({paid:{[r2.id]:pd,[id]:null}})}catch(_){}}}}
   // plus de prélèvement Amex depuis 45 jours : on la note comme rangée, une location ponctuelle ne la fera pas revenir
   const ax=(S.expRaw||[]).filter(e=>e.date&&(e.amex||isAmex(norm(e.label||"")))),last=ax.reduce((m,e)=>e.date>m.date?e:m,{date:""});
   if(last.date&&!((S.mine&&S.mine.amexUntil)||S.settings.amexUntil)&&Date.now()-new Date(last.date+"T12:00:00")>=45*864e5&&!amexFixed.has("~until")){amexFixed.add("~until");
@@ -921,7 +925,7 @@ function alerts(md){
     const late=cs.filter(([,c])=>c.st==="late"),diff=cs.filter(([,c])=>c.st==="diff");
     if(late.length)out.push(["warn",`<b>Prélèvement${late.length>1?"s":""} pas encore vu${late.length>1?"s":""}</b> en ${MN[+CUR.slice(5)-1].toLowerCase()} : ${late.map(([r])=>`${esc(r.name)} (prévu le ${+r.day} ${MN[+CUR.slice(5)-1].toLowerCase()}${(S.accounts.find(a=>a.id===r.account)||{}).name?`, ${esc(S.accounts.find(a=>a.id===r.account).name)}`:""})`).join(", ")}. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
     if(diff.length)out.push(["warn",`<b>Montant prélevé différent</b> : ${diff.map(([r,c])=>{const h=seenHist(r).slice(1);return `${esc(r.name)} ${eur(c.a)} au lieu de ${eur(c.due)}${h.length?` (avant : ${h.map(x=>eur(x.a)).join(", ")})`:""} <button class="btn small" data-recamt="${esc(r.id)}|${c.a}">Passer à ${eur(c.a)}</button>`}).join(" · ")}. Si c'est le nouveau montant, mets la charge à jour. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
-    for(const a of S.accounts.filter(a=>a.kind!=="joint")){const f=forecast(a);if(f&&f.end<0)out.push(["bad",`<b>${esc(a.name)} : découvert prévu</b> d'ici la fin ${MN[+CUR.slice(5)-1].toLowerCase()}, ${eur(f.end)} après ${f.up.map(c=>`${esc(c.name)}${c.day?` le ${c.day}`:""}`).join(", ")}.${whyBox(a)}`])}}
+    for(const a of S.accounts.filter(a=>a.kind!=="joint")){const f=forecast(a);if(f&&f.end<0)out.push(["bad",`<b>${esc(a.name)} : découvert prévu</b> d'ici la fin ${MN[+CUR.slice(5)-1].toLowerCase()}, ${eur(f.end)}${f.up.length?` après ${f.up.map(c=>`${esc(c.name)}${c.day?` le ${c.day}`:""}`).join(", ")}`:""}.${whyBox(a)}`])}}
   for(const a of S.accounts){if(a.balance!=null&&a.balance<0){const f=forecast(a);out.push(["bad",`<b>${esc(a.name)} à découvert</b> : ${eur(a.balance)}.${f&&f.end<0?"":whyBox(a)}`])}}
   // hausses de prix vs 6 mois avant
   const refK=Object.keys(S.months).filter(k=>k<=shiftM(md.k,-4)&&S.months[k].items).sort().pop();
@@ -1092,10 +1096,10 @@ function bankBadge(b){return b==="Crédit Agricole"?`<span class="bank ca">CA</s
 // carte à débit différé : la banque ne donne souvent les achats qu'une fois prélevés.
 // On garde les achats en attente (encours) et le montant de chaque prélèvement de la carte (debits), sur la fiche du compte.
 async function keepCardInfo(a,ops,pending,lid){const deb={...(a.debits||{})};
-  for(const o of ops)if(o.amount<0&&DEBIT_RE.test(norm(o.label||"")))deb[o.date.slice(0,7)]=Math.round(-o.amount*100)/100;
+  let dd=a.debitDay||null;for(const o of ops)if(o.amount<0&&DEBIT_RE.test(norm(o.label||""))){deb[o.date.slice(0,7)]=Math.round(-o.amount*100)/100;dd=+o.date.slice(8)}
   const enc=Array.isArray(pending)?pending.filter(o=>o.amount<0).map(o=>({date:o.date,label:o.label,amount:Math.round(-o.amount*100)/100})):null;
   // la carte et le compte sont deux liaisons pour la même fiche : chacune garde ses achats en attente
-  const up={debits:deb};if(enc)Object.assign(up,{encoursBy:{[lid||"x"]:enc},encoursAt:new Date().toISOString()});
+  const up={debits:deb,...(dd?{debitDay:dd}:{})};if(enc)Object.assign(up,{encoursBy:{[lid||"x"]:enc},encoursAt:new Date().toISOString()});
   try{await S.db.doc("accounts/"+a.id).update(up)}catch(_){}}
 const carried=new Set();function carryPayer(e,w){if(carried.has(e.id)||!S.db)return;carried.add(e.id);setTimeout(()=>S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true}).catch(()=>{}),0)}
 // tous les achats d'une carte différée : ceux enregistrés, les achats en attente pas encore enregistrés, et ce qui manque au relevé
@@ -1114,11 +1118,13 @@ const DEBIT_RE=/relev\w* diff|debit diff|carte diff|cb diff|differe carte|releve
 function cardPending(a){if(!a.deferredCard)return{prev:0,cur:0,tot:0};const pk=shiftM(CUR,-1),A=e=>+e.amount||0;
   const L=cardOps(a);
   const debited=!!(a.debits&&a.debits[CUR])||S.expenses.some(e=>e.account===a.id&&e.date&&e.date.slice(0,7)===CUR&&DEBIT_RE.test(norm(e.label||"")))||(a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR&&a.debitedAt&&String(a.debitedAt).slice(0,7)===CUR);
-  const prev=debited||(a.deferredUntil&&pk>=a.deferredUntil)?0:L.filter(e=>e.date.slice(0,7)===pk).reduce((t,e)=>t+A(e),0),cur=L.filter(e=>e.date.slice(0,7)===CUR).reduce((t,e)=>t+A(e),0);
+  // pas encore vu ce mois-ci : il reste à venir seulement si on connaît le jour habituel du prélèvement et qu'il n'est pas passé
+  const later=a.debitDay?now.getDate()<=+a.debitDay+2:false;
+  const prev=debited||!later||(a.deferredUntil&&pk>=a.deferredUntil)?0:L.filter(e=>e.date.slice(0,7)===pk).reduce((t,e)=>t+A(e),0),cur=L.filter(e=>e.date.slice(0,7)===CUR).reduce((t,e)=>t+A(e),0);
   return{prev,cur,tot:prev+cur}}
 const realBal=a=>a.balance==null?null:+a.balance-cardPending(a).tot;
 function forecast(a){if(a.deferredCard&&a.balance!=null&&a.updatedAt&&String(a.updatedAt).slice(0,7)===CUR){const p=cardPending(a),x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);
-    const up=(x?x.ch.filter(c=>!c.done&&c.id!=="carte"):[]).concat(p.prev>=1?[{name:`Carte (achats de ${MN[+shiftM(CUR,-1).slice(5)-1].toLowerCase()})`,amt:p.prev,day:null}]:[]);
+    const up=(x?x.ch.filter(c=>!c.done&&c.id!=="carte"&&!(S.recurring.find(r=>r.id===c.id)||{}).budget):[]).concat(p.prev>=1?[{name:`Carte (achats de ${MN[+shiftM(CUR,-1).slice(5)-1].toLowerCase()})`,amt:p.prev,day:null}]:[]);
     return{end:+a.balance-up.reduce((t,c)=>t+c.amt,0),up,card:p}}
   if(a.deferredCard||a.balance==null||!a.updatedAt||String(a.updatedAt).slice(0,7)!==CUR)return null;const x=plan(CUR,{full:false}).accs.find(y=>y.a.id===a.id);if(!x||!x.useBal)return null;
   const up=x.ch.filter(c=>!c.done);return{end:+a.balance-up.reduce((s,c)=>s+c.amt,0),up}}
@@ -1252,8 +1258,13 @@ function guessCat(l){const n=norm(l);for(const[c,r]of RULES)if(r.test(n))return 
 const PROVIDERS=[[/\beau\b|eaux/,/suez|veolia|\bsaur\b|eau de |eaux de |regie des eaux|\bsede\b|\bstgs\b/],[/electri|\bgaz\b|energie/,/\bedf\b|engie|totalenergies|total energies|ekwateur|ohm energie|mint energie|\beni\b|vattenfall/],
   [/internet|box|fibre|mobile|forfait|telephone/,/\bfree\b|free mobile|\bsfr\b|\borange\b|bouygues|\bsosh\b|red by sfr|\bb and you\b/],[/habitation|\bmrh\b/,/maif|macif|matmut|groupama|axa|pacifica|allianz|\bmaaf\b|\bgmf\b/]];
 const REPAY=/^(loan )?repayment\b|\bloan repayment\b|remboursement( de)? pret|echeance pret|\bech pret\b/;
+// deux charges du même nom (Prêt Revolut 104 € et 246,32 €) : on garde celle dont le montant colle
+function sibByAmt(r,amt,date){if(!(amt>0))return r;const k=date?date.slice(0,7):CUR,v=x=>amtFor(x,k)||+x.amount||0,fit=x=>Math.abs(v(x)-amt)<=Math.max(2,v(x)*.05);if(fit(r))return r;
+  const sib=S.recurring.filter(x=>x.id!==r.id&&x.active&&!x.budget&&norm(x.name)===norm(r.name)&&fit(x));return sib.length===1?sib[0]:r}
 function matchRecurring(l,acc,opt={}){const n=norm(l),byName=r=>r.active&&!r.budget&&norm(r.name).length>2&&new RegExp("\\b"+norm(r.name).replace(/^pret /,"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b").test(n);
-  const byMatch=S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))));if(byMatch||opt.noName)return byMatch||null;
+  let byMatch=S.recurring.find(r=>(r.match||[]).some(m=>m&&n.includes(norm(m))));
+  if(byMatch)byMatch=sibByAmt(byMatch,opt.amount,opt.date);
+  if(byMatch||opt.noName)return byMatch||null;
   if(acc&&REPAY.test(n)){const bw=norm((acc.bank||"")+" "+acc.name).split(/\s+/).filter(w=>w.length>=4&&!/^(compte|perso|joint|courant)$/.test(w));
     let c=S.recurring.filter(r=>r.active&&isCredit(r)&&(r.account===acc.id||bw.some(w=>norm(r.name).includes(w))));
     // plusieurs crédits sur ce compte (PayPal 4x payés avec la carte…) : le bon montant, puis le nom de la banque, puis « prêt »
@@ -1930,11 +1941,14 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
         // première fois : on remonte 4 mois pour retrouver les prélèvements de la carte (moyenne, mois sans détail)
         if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-85*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
         await keepCardInfo(acc,old.concat(ops),r.pending,l.id)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
-      groups.push({acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`${/carte|card|cb\b/i.test(l.label||"")?"carte · ":""}depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
+      groups.push({cardLink:!!(acc.deferredCard&&((r.pending||[]).length||/carte|card|\bcb\b/i.test(l.label||""))),acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`${/carte|card|cb\b/i.test(l.label||"")?"carte · ":""}depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
         bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
       l.last_sync=new Date().toISOString()}
     catch(e){if(/ne répond pas|limite/i.test(e.message||""))try{localStorage.setItem(bkBusyKey(l.id),String(Date.now()))}catch(_){}
       if(!auto)errs.push(`${l.aspsp_name}${l.label?" · "+l.label:""} : ${e.message}`)}}
+  // carte + compte reliés à la même fiche : le « solde » de la liaison carte est l'encours (négatif), pas le solde du compte
+  for(const a of S.accounts.filter(a=>a.deferredCard)){const gs=groups.filter(g=>g.acc===a.id&&g.bal);if(gs.length>1){const best=gs.reduce((m,g)=>g.bal.v>m.bal.v?g:m);gs.forEach(g=>{if(g!==best)g.bal=null})}
+    else if(gs.length===1&&gs[0].cardLink)gs[0].bal=null}
   for(const g of groups){const a=S.accounts.find(x=>x.id===g.acc);g.balNewer=!!(g.bal&&(!a||!a.updatedAt||g.bal.date>=String(a.updatedAt).slice(0,10)))}
   await markDuplicates(groups);
   B.busy="";B.err=errs.join(" · ");
