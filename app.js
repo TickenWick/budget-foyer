@@ -96,7 +96,7 @@ function knownUntil(accId){const a=S.accounts.find(x=>x.id===accId);const l=(S.b
   const d=[a&&a.updatedAt&&String(a.updatedAt).slice(0,10),l&&String(l).slice(0,10)].filter(Boolean).sort().pop();return d||null}
 // état d'une charge fixe pour le mois civil en cours : ok (vue), diff (montant différent), late (pas vue alors que le compte est à jour), wait (à venir)
 function chargeStatus(r,k=CUR){const due=amtFor(r,k);if(!r.active||!due||r.budget)return null;const p=paidIn(k)[r.id];
-  if(p)return{st:!r.variable&&Math.abs(p.a-due)>0.5?"diff":"ok",d:p.d,a:p.a,due,acc:p.acc||null};
+  if(p)return{st:!r.variable&&Math.abs(p.a-due)>0.5&&!(r.diffOk&&r.diffOk[k])?"diff":"ok",d:p.d,a:p.a,due,acc:p.acc||null};
   if(!r.day||!r.account)return{st:"wait",due};
   // payé avec une carte à débit différé (ou montant variable) : pas de prélèvement à attendre ce jour-là
   if(r.variable||(S.accounts.find(a=>a.id===r.account)||{}).deferredCard)return{st:"wait",due};
@@ -152,13 +152,24 @@ function envMoveBox(tk){const jt=S.accounts.find(a=>a.kind==="joint"&&!a.deferre
     if(fm&&fm[1]===jt.id)return `<div class="small" style="margin-top:10px">✓ ${esc(r.cat||r.name)} sur <b>${esc(jt.name)}</b> à partir de ${mLabel(fm[0]).toLowerCase()}. <button class="btn small ghost" data-envundo="${esc(r.id)}">Annuler</button></div>`;
     if(!cur||!cur.deferredCard)return "";
     return `<div class="alert" style="--ac:var(--accent);margin-top:10px"><span>Les <b>${esc((r.cat||r.name).toLowerCase())}</b> (${eur(amtFor(r,tk),0)}) sont payées avec ${esc(cur.name)}. <button class="btn small" data-envmove="${esc(r.id)}|${esc(jt.id)}|${from}">Les faire avec ${esc(jt.name)} à partir de ${mLabel(from).toLowerCase()}</button><div class="small muted" style="margin-top:4px">Les courses déjà payées avec la carte restent prévues pour son prélèvement du mois suivant.</div></span></div>`}).join("")}
+// charges supprimées dont les prélèvements restent dans l'historique : on peut les remettre telles quelles
+function orphanCharges(){const seen={},all={};for(const k of Object.keys(S.months).filter(k=>/^\d{4}-\d{2}$/.test(k)).sort())for(const[id,p]of Object.entries(paidIn(k)))if(p&&!S.recurring.some(r=>r.id===id)){seen[id]={id,a:p.a,acc:p.acc,d:p.d,o:p.o,k};(all[id]=all[id]||[]).push(+p.a)}
+  for(const id in seen){const c={};all[id].forEach(a=>c[a]=(c[a]||0)+1);seen[id].usual=+Object.entries(c).sort((x,y)=>y[1]-x[1]||+y[0]-+x[0])[0][0]}
+  let no=[];try{no=JSON.parse(localStorage.getItem("bf.orphNo")||"[]")}catch(_){}
+  return Object.values(seen).filter(x=>x.k>=shiftM(CUR,-2)&&!no.includes(x.id)).map(x=>{const nm=x.id.replace(/-(commun|quentin|juliette)$/,"").replace(/[-_]+/g," ").replace(/\d+$/,"").trim();
+    const name=nm.length>=3&&!/^[a-z0-9]{12,}$/i.test(nm.replace(/ /g,""))?nm[0].toUpperCase()+nm.slice(1):"Charge supprimée";
+    const payer=x.o||(/-(quentin|juliette)$/.exec(x.id)||[])[1]||"commun";
+    return{...x,name,payer,cat:/loyer/i.test(name)?"Logement":"Autres",day:+x.d.slice(8,10)}})}
+function orphBox(){const orph=orphanCharges();if(!orph.length)return "";
+  return `<div class="card"><h2>Charge supprimée par erreur ?</h2><p class="small muted" style="margin:6px 0 8px">Prélevée récemment mais absente des Charges fixes. Vérifie le montant habituel, puis remets-la.</p>${orph.map(o=>`<div class="row small" style="flex-wrap:wrap;gap:6px"><span><b>${esc(o.name)}</b> · le ${o.day} · ${esc(accName0(o.acc))}<div class="muted">dernier prélèvement ${eur(o.a)}</div></span><span style="display:flex;gap:6px;align-items:center"><input id="ra-${esc(o.id)}" type="number" step="0.01" inputmode="decimal" value="${o.usual}" aria-label="Montant habituel" style="width:96px;margin:0"> €<button class="btn small" data-restore="${esc(o.id)}">Remettre</button><button class="btn small ghost" data-orphno="${esc(o.id)}" aria-label="Ne plus proposer">Non</button></span></div>`).join("")}</div>`}
 function alertHtml(md,t,h,c){return c?detAlert("bud:"+c,t,h,opRows(expOps(md.exp.filter(e=>!e.internal&&e.cat===c)))):`<div class="alert" style="--ac:var(--${t})"><span>${h}</span></div>`}
 // tout ce qui demande une réponse, au même endroit : alertes, achats à classer, règles apprises
 function vVerif(){const md=monthData(CUR),al=alerts(md),rk=t=>t==="bad"?0:t==="warn"?1:2;
   const vis=e=>{const a=S.accounts.find(x=>x.id===e.account);return !PRIV()||!a||ownerOf(a)===S.me||ownerOf(a)==="commun"};
   const todo=S.expenses.filter(e=>!e.internal&&e.cat==="Autres"&&e.date>=shiftM(CUR,-1)&&vis(e)).sort((x,y)=>y.date<x.date?-1:1).slice(0,40);
   const rules=Object.entries(payRules()).filter(([,v])=>v);
-  return `<div class="card"><div class="head"><h2>À vérifier</h2><span class="pill ${al.some(a=>a[0]==="bad")?"bad":al.length?"warn":"good"}">${al.length||"rien"}</span></div>
+  return `${orphBox()}
+  <div class="card"><div class="head"><h2>À vérifier</h2><span class="pill ${al.some(a=>a[0]==="bad")?"bad":al.length?"warn":"good"}">${al.length||"rien"}</span></div>
     <div class="alerts" style="margin-top:12px">${S.month===CUR?amexAlert():""}${al.slice().sort((x,y)=>rk(x[0])-rk(y[0])).map(([t,h,c])=>alertHtml(md,t,h,c)).join("")||`<div class="empty">Rien à signaler pour ${mLabel(CUR).toLowerCase()}.</div>`}</div></div>
   ${todo.length?`<div class="card"><h2>Achats à classer</h2><p class="small muted" style="margin:6px 0 10px">Rangés dans « Autres ». Choisis la catégorie et à qui c'est : les achats chez le même commerçant suivront.</p>
     <div class="rows small">${todo.map(e=>`<div style="display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:8px 0;border-top:1px solid var(--line,rgba(127,127,127,.15))"><span>${e.date.slice(8,10)}/${e.date.slice(5,7)} <b>${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))}</b> <span class="muted">· ${esc(accName0(e.account))}</span></span><span class="amt">${eur(+e.amount)}</span>
@@ -972,7 +983,7 @@ function alerts(md){
   if(md.k===CUR||md.k===baseM()){const cs=S.recurring.map(r=>[r,chargeStatus(r)]).filter(([,c])=>c);
     const late=cs.filter(([,c])=>c.st==="late"),diff=cs.filter(([,c])=>c.st==="diff");
     if(late.length)out.push(["warn",`<b>Prélèvement${late.length>1?"s":""} pas encore vu${late.length>1?"s":""}</b> en ${MN[+CUR.slice(5)-1].toLowerCase()} : ${late.map(([r])=>`${esc(r.name)} (prévu le ${+r.day} ${MN[+CUR.slice(5)-1].toLowerCase()}${(S.accounts.find(a=>a.id===r.account)||{}).name?`, ${esc(S.accounts.find(a=>a.id===r.account).name)}`:""})`).join(", ")}. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
-    if(diff.length)out.push(["warn",`<b>Montant prélevé différent</b> : ${diff.map(([r,c])=>{const h=seenHist(r).slice(1);return `${esc(r.name)} ${eur(c.a)} au lieu de ${eur(c.due)}${h.length?` (avant : ${h.map(x=>eur(x.a)).join(", ")})`:""} <button class="btn small" data-recamt="${esc(r.id)}|${c.a}">Passer à ${eur(c.a)}</button>`}).join(" · ")}. Si c'est le nouveau montant, mets la charge à jour. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
+    if(diff.length)out.push(["warn",`<b>Montant prélevé différent</b> : ${diff.map(([r,c])=>{const h=seenHist(r).slice(1);return `${esc(r.name)} ${eur(c.a)} au lieu de ${eur(c.due)}${h.length?` (avant : ${h.map(x=>eur(x.a)).join(", ")})`:""} <button class="btn small" data-recamt="${esc(r.id)}|${c.a}">Passer à ${eur(c.a)}</button> <button class="btn small ghost" data-diffok="${esc(r.id)}|${md.k}">Garder ${eur(c.due)}</button>`}).join(" · ")}. Si c'est le nouveau montant, mets la charge à jour. <button class="btn small" data-go="fixes" style="margin-left:4px">Voir</button>`]);
     for(const a of S.accounts.filter(a=>a.kind!=="joint")){const f=forecast(a);if(f&&f.end<0)out.push(["bad",`<b>${esc(a.name)} : découvert prévu</b> d'ici la fin ${MN[+CUR.slice(5)-1].toLowerCase()}, ${eur(f.end)}${f.up.length?` après ${f.up.map(c=>`${esc(c.name)}${c.day?` le ${c.day}`:""}`).join(", ")}`:""}.${whyBox(a)}`])}}
   for(const a of S.accounts){if(a.balance!=null&&a.balance<0){const f=forecast(a);out.push(["bad",`<b>${esc(a.name)} à découvert</b> : ${eur(a.balance)}.${f&&f.end<0?"":whyBox(a)}`])}}
   // hausses de prix vs 6 mois avant
@@ -1069,7 +1080,7 @@ function vFixes(){
   const list=S.recurring.filter(r=>!finished(r)).sort((a,b)=>(a.order||0)-(b.order||0));
   const accOpts=v=>`<option value="">—</option>`+S.accounts.map(a=>`<option value="${a.id}" ${a.id===v?"selected":""}>${esc(a.name)}</option>`).join("");
   const tot=p=>S.recurring.filter(r=>r.active&&r.payer===p).reduce((a,r)=>a+(+r.amount||0),0);
-  return `
+  return `${orphBox()}
   <div class="kpis">${groups.map(g=>`<div class="kpi"><span class="label">${PAYERS[g]}</span><span class="v">${eur(tot(g))}</span><span class="small muted">${S.recurring.filter(r=>r.active&&r.payer===g).length} charges actives</span></div>`).join("")}</div>
   <div class="card">
     <div class="head"><h2>Charges récurrentes</h2>
@@ -1610,6 +1621,11 @@ main.addEventListener("click",async e=>{
   if(t.dataset.notdaily){const a=S.accounts.find(x=>x.id===t.dataset.notdaily);await write(()=>S.db.doc("accounts/"+a.id).update({notDaily:true}),`${a.name} : plus compté comme compte du quotidien`);return}
   if(t.dataset.prdel){const k=t.dataset.prdel;await write(()=>S.db.doc(mineDoc()).update({payerRules:{[k]:null}}),"Règle oubliée");return}
   if(t.dataset.unend){const r=S.recurring.find(x=>x.id===t.dataset.unend);if(!r)return;await write(()=>S.db.doc("recurring/"+r.id).update({until:null}),`${r.name} reprend (sans fin) : choisis sa durée si besoin`);return}
+  if(t.dataset.diffok){const[id,k]=t.dataset.diffok.split("|");const r=S.recurring.find(x=>x.id===id);if(!r)return;
+    await write(()=>S.db.doc("recurring/"+id).update({diffOk:{[k]:true}}),`${r.name} : on garde ${eur(+r.amount||0)}, écart de ${mLabel(k).toLowerCase()} accepté`);return}
+  if(t.dataset.orphno){try{const no=JSON.parse(localStorage.getItem("bf.orphNo")||"[]");no.push(t.dataset.orphno);localStorage.setItem("bf.orphNo",JSON.stringify(no))}catch(_){}render();return}
+  if(t.dataset.restore){const o=orphanCharges().find(x=>x.id===t.dataset.restore);if(!o)return;const inp=document.getElementById("ra-"+o.id),amt=Math.round((parseFloat(String(inp&&inp.value||o.usual).replace(",","."))||o.usual)*100)/100;
+    await write(()=>S.db.doc("recurring/"+o.id).set({name:o.name,amount:amt,payer:o.payer,cat:o.cat,account:o.acc||null,day:o.day,active:true,order:0,...(Math.abs(o.a-amt)>0.5?{diffOk:{[o.k]:true}}:{})}),`${o.name} remis : ${eur(amt)} le ${o.day}`);return}
   if(t.dataset.envmove){const[id,acc,m]=t.dataset.envmove.split("|");const r=S.recurring.find(x=>x.id===id);const a=S.accounts.find(x=>x.id===acc);
     await write(()=>S.db.doc("recurring/"+id).update({accFrom:{[m]:acc}}),`${r.cat||r.name} : ${a.name} à partir de ${mLabel(m).toLowerCase()}`);return}
   if(t.dataset.envundo){const r=S.recurring.find(x=>x.id===t.dataset.envundo);const af={};Object.keys(r.accFrom||{}).filter(m=>m>CUR).forEach(m=>af[m]=null);
