@@ -17,11 +17,10 @@
     if (!cid() || el) return;
     root.classList.add("bf-hide");
     el = document.createElement("div"); el.id = "lockScr"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Appli verrouillée");
-    el.innerHTML = '<div class="in"><div class="ic" aria-hidden="true">🔒</div><h2 style="margin:0">Budget du foyer</h2><p class="m"></p><button class="btn primary" id="lockGo" type="button">Déverrouiller avec Face ID</button><button class="btn small ghost" id="lockOut" type="button">Se déconnecter</button></div>';
+    el.innerHTML = '<div class="in"><div class="ic" aria-hidden="true">🔒</div><h2 style="margin:0">Budget du foyer</h2><p class="m">Touche l\u2019écran pour ouvrir avec Face ID</p><button class="btn primary" id="lockGo" type="button">Déverrouiller avec Face ID</button><button class="btn small ghost" id="lockOut" type="button">Se déconnecter</button></div>';
     (document.body || root).appendChild(el);
-    el.querySelector("#lockGo").onclick = () => unlock(true);
     el.querySelector("#lockOut").onclick = () => { try { localStorage.removeItem(K) } catch (_) {} hide(); try { S.auth.signOut() } catch (_) { location.reload() } };
-    setTimeout(() => unlock(false), 250);
+    el.addEventListener("click", e => { if (!e.target.closest("#lockOut")) unlock(true) });
   }
   function hide() { if (el) { el.remove(); el = null } root.classList.remove("bf-hide") }
   async function unlock(byTap) {
@@ -31,7 +30,7 @@
       const ad = new Uint8Array(r.response.authenticatorData);
       if (b64(r.rawId) !== cid() || !(ad[32] & 4)) throw new Error("uv");  // Face ID (ou le code de l'iPhone) a bien été vérifié
       hide();
-    } catch (e) { if (byTap) msg("Face ID n'a pas abouti. Réessaie.") }
+    } catch (e) { if (byTap) msg("Face ID n’a pas abouti. Touche l’écran pour réessayer.") }
     busy = false;
   }
   document.addEventListener("visibilitychange", () => {

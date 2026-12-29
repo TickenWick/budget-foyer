@@ -156,7 +156,11 @@ class Store{
   _applySeq(rows){for(const r of rows||[]){const cur=this.cols[r.collection]?.get(r.id);if(cur&&r.seq!=null&&cur.seq!==+r.seq){cur.seq=+r.seq;this._touch(r.collection)}}}
   /* écritures groupées (import de relevés ou de sauvegarde) */
   async bulkSet(list){list=list.flatMap(x=>this._rows(x.collection,x.id,clone(x.data)));list.forEach(x=>this._put(x.collection,x.id,x.data));
-    return this._guard(async()=>{for(let i=0;i<list.length;i+=400){const r=await this.b.upsert(list.slice(i,i+400));this._applySeq(r)}})}
+    // une ligne déjà enregistrée en privé par l'autre (invisible ici) bloque tout le lot : on enregistre le reste une par une et on laisse la sienne
+    const rls=e=>/row-level security|42501/i.test(String((e&&(e.message||e.code))||e));
+    return this._guard(async()=>{for(let i=0;i<list.length;i+=400){const part=list.slice(i,i+400);
+      try{this._applySeq(await this.b.upsert(part))}catch(e){if(!rls(e))throw e;
+        for(const x of part){try{this._applySeq(await this.b.upsert([x]))}catch(e2){if(!rls(e2))throw e2;if(this.cols[x.collection]&&this.cols[x.collection].delete(x.id))this._touch(x.collection)}}}}})}
   async bulkDelete(list){list.forEach(x=>{if(this.cols[x.collection].delete(x.id))this._touch(x.collection)});
     return this._guard(async()=>{for(let i=0;i<list.length;i+=200)await this.b.remove(list.slice(i,i+200))})}
   dump(){const o={};for(const c of COLS)o[c]=this._docs(c).map(d=>({id:d.id,...d.data()}));return o}
