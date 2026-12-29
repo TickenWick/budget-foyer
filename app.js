@@ -1729,7 +1729,7 @@ main.addEventListener("change",async e=>{
     const same=k?S.expenses.filter(x=>x.id!==e.id&&!x.payerSet&&!x.internal&&x.payer!==w&&mKey(x.label)===k&&x.account&&(x.account===e.account||sameSide(x.account,e.account))&&x.date>=shiftM(CUR,-2)):[];
     const nm=esc(merchant(e.label)||e.label);
     await write(async()=>{await S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true});
-      for(const x of same)await S.db.doc("expenses/"+x.id).update({payer:w,payerAuto:true});
+      for(const x of same)await S.db.doc("expenses/"+x.id).update({payer:w,payerAuto:true,payerRule:true});
       if(k&&(!acc||ownerOf(acc)==="commun"||ownerOf(acc)===S.me||!PRIV()))await S.db.doc(mineDoc()).update({payerRules:{[k]:w}})},
       `${w==="commun"?"Commun":"À "+PAYERS[w]} : ${nm}${same.length?` et ${same.length} autre${same.length>1?"s":""} achat${same.length>1?"s":""} ${nm}`:""}. Les prochains suivront.`);return}
   if(t.dataset.encpay){const[aid,key]=t.dataset.encpay.split("§");const w=t.value;
@@ -1807,7 +1807,8 @@ async function autoClose(){
 const SHARED_DEFAULT=["Courses","Restaurants","Loisirs"];
 const sharedCats=()=>S.settings.sharedCats??SHARED_DEFAULT;
 function applyShare(list){const sc=sharedCats();return list.map(e=>{if(e.coveredBy)return{...e,internal:true};const a=S.accounts.find(x=>x.id===e.account);
-  const auto=e.payer==="quentin"&&e.source!=="manuel"&&a&&ownerOf(a)==="quentin"&&sc.includes(e.cat);return auto?{...e,payer:"commun",payerAuto:true}:e})}
+  // un choix fait à la main (ou par une règle du commerçant) n'est jamais remplacé par le partage automatique
+  const auto=e.payer==="quentin"&&!e.payerSet&&!e.payerRule&&e.source!=="manuel"&&a&&ownerOf(a)==="quentin"&&sc.includes(e.cat);return auto?{...e,payer:"commun",payerAuto:true}:e})}
 // estimation de la carte différée : moyenne des 2 derniers mois complets d'achats importés
 const budgetCats=k=>new Set(S.recurring.filter(r=>r.active&&r.budget&&amtFor(r,k)>0).map(r=>r.cat));
 function cardEst(a){const sq=S.settings.splitQ??.5;const by={};S.expenses.filter(e=>e.account===a.id&&!e.internal&&e.month<CUR&&!budgetCats(CUR).has(e.cat)).forEach(e=>{(by[e.month]=by[e.month]||[]).push(e)});
