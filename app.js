@@ -684,6 +684,10 @@ async function autoSeenLate(){if(!S.db||autoSeenBusy||!S.monthsLoaded)return;aut
 function balAfter(b,ops,acc){if(!b)return null;if(acc&&acc.deferredCard)return{v:b.v,date:b.date};
   const later=(ops||[]).filter(o=>o.date&&o.date>b.date);if(!later.length)return{v:b.v,date:b.date};
   return{v:Math.round((b.v+later.reduce((s,o)=>s+(+o.amount||0),0))*100)/100,date:later.reduce((m,o)=>o.date>m?o.date:m,b.date)}}
+// demandé une fois : l'enveloppe « Logement » (achats pour la maison) n'est plus voulue ; le loyer et les charges fixes ne sont pas touchés
+let dropLogDone=false;async function dropLogementEnv(){if(dropLogDone||!S.db||!S.loadedOnce||(S.settings||{}).dropLogEnv)return;dropLogDone=true;
+  const l=S.recurring.filter(r=>r.budget&&r.cat==="Logement");
+  try{for(const r of l)await S.db.doc("recurring/"+r.id).delete();await S.db.doc("settings/main").update({dropLogEnv:true});if(l.length)toast("Enveloppe Logement supprimée")}catch(_){dropLogDone=false}}
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
@@ -1809,7 +1813,7 @@ function cardEst(a){const sq=S.settings.splitQ??.5;const by={};S.expenses.filter
 function subExpenses(){
   if(!S.db||S.expUnsub)return;
   if(S.expUnsub)S.expUnsub();
-  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits();fixAmex();autoSeenLate()},()=>{});
+  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits();fixAmex();autoSeenLate();dropLogementEnv()},()=>{});
 }
 /* ---------- réglages : sauvegarde, invitation, apparence (nouvel écran) ---------- */
 const SYNC={live:"Temps réel actif",online:"En ligne",offline:"Hors ligne : dernières données enregistrées",error:"Connexion perdue, nouvel essai…",init:"Connexion…"};
