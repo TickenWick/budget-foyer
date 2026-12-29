@@ -415,14 +415,16 @@ function vZero(){const accs=S.accounts.filter(a=>!a.deferredCard&&a.kind!=="join
   return `<div class="card"><h2>Zéro découvert, épargne au maximum</h2>
     <p class="small muted" style="margin:6px 0 10px">${bad.length?`${bad.map(a=>esc(a.name)).join(" et ")} ${bad.length>1?"sont":"est"} ou ${bad.length>1?"seront":"sera"} à découvert ce mois-ci. Touche « Pourquoi ? » sous l'alerte de l'Aperçu pour le détail. Voici comment l'éviter :`:"Pas de découvert en vue. Pour que ça dure et pour épargner le plus possible :"}</p>
     <div class="rows small" style="gap:10px">
-      ${spend.length>1?`<div><b>${++n}. Un seul compte pour le quotidien.</b> Tu paies des achats avec ${spend.length} comptes (${spend.map(x=>`${esc(x.a.name)} ~${eur(x.v,0)}/mois <button class="btn small ghost" data-notdaily="${x.a.id}">Pas des achats</button>`).join(", ")}). Garde une seule carte pour les courses, l'essence et les loisirs, et laisse les autres comptes aux prélèvements : chacun reçoit alors juste ce qu'il faut, et rien ne vient le vider.</div>`:spend.length?`<div><b>${++n}. Le compte du quotidien.</b> ${esc(spend[0].a.name)} paie environ ${eur(spend[0].v,0)} d'achats par mois <button class="btn small ghost" data-notdaily="${spend[0].a.id}">Pas des achats</button> : ne lui rattache plus de prélèvements, ou fais-lui venir ce montant en plus.</div>`:""}
+      ${spend.length>1?`<div><b>${++n}. Un seul compte pour le quotidien.</b> Tu paies des achats avec ${spend.length} comptes (${spend.map(x=>`${esc(x.a.name)} ~${eur(x.v,0)}/mois <button class="linkbtn" data-notdaily="${x.a.id}">pas des achats ?</button>`).join(", ")}). Garde une seule carte pour les courses, l'essence et les loisirs, et laisse les autres comptes aux prélèvements : chacun reçoit alors juste ce qu'il faut, et rien ne vient le vider.</div>`:spend.length?`<div><b>${++n}. Le compte du quotidien.</b> ${esc(spend[0].a.name)} paie environ ${eur(spend[0].v,0)} d'achats par mois <button class="btn small ghost" data-notdaily="${spend[0].a.id}">Pas des achats</button> : ne lui rattache plus de prélèvements, ou fais-lui venir ce montant en plus.</div>`:""}
       ${adv>mg?`<div><b>${++n}. Une marge à la hauteur.</b> La marge de sécurité est de ${eur(mg,0)} par compte, mais jusqu'à ${eur(adv,0)} d'achats passent chaque mois sur un compte à prélèvements. <button class="btn small" data-setmargin="${adv}">Passer la marge à ${eur(adv,0)}</button></div>`:""}
       ${sends.length?`<div><b>${++n}. Des virements permanents le lendemain de la paie.</b> Programme-les une fois dans ta banque, et plus rien n'est oublié : ${sends.map(x=>`${esc(x.a.name)} ${eur(Math.ceil(x.toSend/10)*10,0)}`).join(", ")} (montants du Plan pour ${mLabel(pk).toLowerCase()}).</div>`:""}
       <div><b>${++n}. Les prélèvements regroupés juste après la paie.</b> Demande aux organismes (loyer, assurances, crédits) de prélever entre le 1er et le 10 : l'argent est là quand ils passent.</div>
       ${save>0?`<div><b>${++n}. Épargne automatique.</b> Ces derniers mois, il te restait en moyenne ${eur(avgLeft,0)} à la fin du mois. Mets-en ${eur(save,0)} de côté par virement permanent dès la paie, et pas « ce qui reste » à la fin.</div>`:`<div><b>${++n}. Épargne.</b> Une fois les découverts finis, mets de côté dès la paie, même 50 €, par virement permanent : c'est ce qui marche le mieux.</div>`}
     </div></div>`}
 // enveloppes (Courses 600 €…) : tous les achats de la catégorie, quel que soit le compte (carte Ultim comprise), déduits du montant prévu
-function envData(r,k){const v=amtFor(r,k),l=S.expenses.filter(e=>e.month===k&&!e.internal&&e.cat===r.cat),A=e=>+e.amount||0,sp=l.reduce((t,e)=>t+A(e),0);
+function envData(r,k){const v=amtFor(r,k),A=e=>+e.amount||0;
+  const enc=S.accounts.filter(a=>a.deferredCard).flatMap(a=>cardOps(a).filter(e=>e.pending&&!e.nodetail).map(e=>({...e,account:a.id})));
+  const l=S.expenses.filter(e=>e.month===k&&!e.internal&&e.cat===r.cat).concat(enc.filter(e=>e.month===k&&e.cat===r.cat)),sp=l.reduce((t,e)=>t+A(e),0);
   const byAcc={};l.forEach(e=>byAcc[e.account||"-"]=(byAcc[e.account||"-"]||0)+A(e));return{v,l,sp,left:v-sp,byAcc}}
 function vEnv(){const k=CUR,envs=S.recurring.filter(r=>r.active&&r.budget&&amtFor(r,k)>0&&seeW(r.payer==="juliette"?"j":r.payer==="quentin"?"q":MYW()));if(!envs.length)return "";
   const d0=now.getDate(),dim=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),sq=S.settings.splitQ??.5;
@@ -433,7 +435,7 @@ function vEnv(){const k=CUR,envs=S.recurring.filter(r=>r.active&&r.budget&&amtFo
     const accs=Object.entries(d.byAcc).sort((x,y)=>y[1]-x[1]).map(([id,v])=>{const a=S.accounts.find(x=>x.id===id);return{a,v}});
     // achats communs payés avec une carte perso : le compte joint doit les rembourser
     const refund=r.payer==="commun"?accs.filter(x=>x.a&&ownerOf(x.a)!=="commun"&&(!PRIV()||ownerOf(x.a)===S.me)):[];
-    return `<div class="card"><h2>${esc(r.cat||r.name)} : ${eur(d.sp,0)} sur ${eur(d.v,0)}</h2>
+    return `<div class="card"><h2>${esc(r.cat||r.name)} en ${MN[+k.slice(5)-1].toLowerCase()} : ${eur(d.sp,0)} sur ${eur(d.v,0)}</h2>
       <div class="bar" style="margin:10px 0 6px"><i style="width:${pct}%;background:var(--${col})"></i></div>
       <div class="small" style="display:flex;justify-content:space-between"><span>${d.left>=0?`Il reste <b>${eur(d.left,0)}</b> jusqu'à la fin ${MN[+k.slice(5)-1].toLowerCase().match(/^[aeiou]/)?"d'":"de "}${MN[+k.slice(5)-1].toLowerCase()}`:`<b style="color:var(--bad)">Dépassé de ${eur(-d.left,0)}</b>`}</span><span class="muted">${trips} achat${trips>1?"s":""}${trips?` · panier moyen ${eur(basket,0)}`:""}</span></div>
       ${proj>d.sp+5?`<div class="small muted" style="margin-top:4px">À ce rythme : environ ${eur(proj,0)} à la fin du mois${proj>d.v?`, soit ${eur(proj-d.v,0)} de trop. Pour tenir, ${eur(Math.max(0,d.left)/Math.max(1,(dim-d0)/7),0)} par semaine maximum d'ici la fin du mois.`:"."}</div>`:""}
@@ -453,7 +455,11 @@ function splitBox(l,k,st,sq){if(!l.length)return "";
     <div style="font-size:26px;font-weight:700;margin:4px 0" class="amt">${eur(T)}</div>
     ${!g.commun.length&&!g.autre.length?`<div class="small muted" style="margin:2px 0 6px">Tout est compté pour toi. Choisis <b>Juliette</b> ou <b>Commun</b> sur les achats qui ne sont pas à toi :</div>`:""}
     ${line("À toi",g.moi,"",k===CUR)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${line(`Pour ${on}`,g.autre)}
-    ${owe>=1?`<div class="small" style="margin-top:6px">→ <b>${esc(on)} te doit ${eur(owe)}</b>${g.commun.length?` (ses achats + sa part des communs)`:""}. Demande-le avant le prélèvement.</div>`:""}</div>`}
+    ${owe>=1?`<div class="small" style="margin-top:6px">→ <b>${esc(on)} te doit ${eur(owe)}</b>${g.commun.length?` (ses achats + sa part des communs)`:""}. Demande-le avant le prélèvement.
+      <button class="btn small" style="margin-top:6px" data-copyowe="${(window.BF_owe=window.BF_owe||{},BF_owe[k]=oweText(on,k,g,shO,owe),k)}">Copier le détail pour ${esc(on)}</button></div>`:""}</div>`}
+// détail à envoyer à l'autre (Messages…) : ses achats sur la carte et sa part des achats communs
+function oweText(on,k,g,shO,owe){const L=e=>`${e.date.slice(8,10)}/${e.date.slice(5,7)} ${(merchant(e.label)||e.label).replace(/^carte\s+/i,"")} : ${eur(+e.amount||0)}`;
+  return [`Carte, achats de ${mLabel(k).toLowerCase()}`,...(g.autre.length?["","Tes achats :",...g.autre.map(L)]:[]),...(g.commun.length?["",`Achats communs (ta part ${Math.round(shO*100)} %) :`,...g.commun.map(e=>L(e)+` → ${eur((+e.amount||0)*shO)}`)]:[]),"",`Total à me rembourser : ${eur(owe)}`].join("\n")}
 // analyse des achats faits avec une carte à débit différé (Ultim…) : où part l'argent qui sera prélevé le mois prochain
 function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||ownerOf(a)===S.me));if(!cards.length)return "";
   const last3=[1,2,3].map(i=>shiftM(CUR,-i)),nm=MN[+CUR.slice(5)-1].toLowerCase(),nx=MN[+shiftM(CUR,1).slice(5)-1].toLowerCase(),sq=S.settings.splitQ??.5;
@@ -1626,6 +1632,8 @@ main.addEventListener("click",async e=>{
   if(t.dataset.orphno){try{const no=JSON.parse(localStorage.getItem("bf.orphNo")||"[]");no.push(t.dataset.orphno);localStorage.setItem("bf.orphNo",JSON.stringify(no))}catch(_){}render();return}
   if(t.dataset.restore){const o=orphanCharges().find(x=>x.id===t.dataset.restore);if(!o)return;const inp=document.getElementById("ra-"+o.id),amt=Math.round((parseFloat(String(inp&&inp.value||o.usual).replace(",","."))||o.usual)*100)/100;
     await write(()=>S.db.doc("recurring/"+o.id).set({name:o.name,amount:amt,payer:o.payer,cat:o.cat,account:o.acc||null,day:o.day,active:true,order:0,...(Math.abs(o.a-amt)>0.5?{diffOk:{[o.k]:true}}:{})}),`${o.name} remis : ${eur(amt)} le ${o.day}`);return}
+  if(t.dataset.copyowe){const tx=(window.BF_owe||{})[t.dataset.copyowe];if(!tx)return;
+    try{if(navigator.share)await navigator.share({text:tx});else{await navigator.clipboard.writeText(tx);toast("Détail copié : colle-le dans un message")}}catch(e){if(!(e&&e.name==="AbortError"))try{await navigator.clipboard.writeText(tx);toast("Détail copié : colle-le dans un message")}catch(_){toast("Copie impossible")}}return}
   if(t.dataset.envmove){const[id,acc,m]=t.dataset.envmove.split("|");const r=S.recurring.find(x=>x.id===id);const a=S.accounts.find(x=>x.id===acc);
     await write(()=>S.db.doc("recurring/"+id).update({accFrom:{[m]:acc}}),`${r.cat||r.name} : ${a.name} à partir de ${mLabel(m).toLowerCase()}`);return}
   if(t.dataset.envundo){const r=S.recurring.find(x=>x.id===t.dataset.envundo);const af={};Object.keys(r.accFrom||{}).filter(m=>m>CUR).forEach(m=>af[m]=null);
