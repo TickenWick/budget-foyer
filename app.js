@@ -644,6 +644,23 @@ const crKey=e=>merchant(e.label).replace(/ Paiement$/,"")+" "+eur(Math.round(+e.
 let ending=false;
 // anciens prélèvements American Express rangés en « crédit » : ce sont les achats du mois d'avant
 const amexFixed=new Set();
+// charge « pas encore vue » alors que le prélèvement est bien arrivé sous un autre libellé (« PREDICA » pour « Prévoyance Predica »,
+// « DGFIP » pour « Impôt ») : si une seule opération du bon montant, vers la bonne date, porte un mot propre à la charge, on la valide
+const GENERIC_W=new Set(["prevoyance","assurance","abonnement","mensualite","credit","paiement","facture","electricite","telephone","internet","mutuelle","banque","compte","loyer","charges","cotisation","forfait","mobile","habitation","credits"]);
+const W_ALIAS={impot:"dgfip|finances publiques|impot|tresor public",impots:"dgfip|finances publiques|impot|tresor public",eau:"eau|suez|veolia|saur",electricite:"edf|engie|totalenergies|electricite"};
+const chargeWords=r=>{const w=norm(r.name).split(/\s+/);return w.filter(x=>W_ALIAS[x]||(x.length>=5&&!GENERIC_W.has(x)))};
+const wordHit=(r,label)=>{const n=norm(label);return chargeWords(r).some(x=>new RegExp("\\b("+(W_ALIAS[x]||x)+")").test(n))};
+const autoSeenDone=new Set();let autoSeenBusy=false;
+async function autoSeenLate(){if(!S.db||autoSeenBusy||!S.monthsLoaded)return;autoSeenBusy=true;
+  try{for(const k of[shiftM(CUR,-1),CUR])for(const r of S.recurring){const c=chargeStatus(r,k);if(!c||c.st==="ok"||c.st==="diff"||!r.day)continue;
+    const cs=lateCands(r,k).filter(e=>e.month===k||String(e.date).slice(0,7)===k).filter(e=>wordHit(r,e.label));if(cs.length!==1)continue;const e=cs[0];
+    const key=k+"/"+r.id+"/"+e.id;if(autoSeenDone.has(key))continue;autoSeenDone.add(key);
+    if(Object.entries(paidIn(k)).some(([id,p])=>id!==r.id&&p&&p.d===e.date&&Math.abs(p.a-e.amount)<0.005))continue;
+    const ow=r.payer&&r.payer!=="commun"?{o:r.payer}:{},mk=mKey(e.label).replace(/^((prlv|prelevement|sepa|europeen|ech|echeance)\s+)+/,"");
+    await S.db.doc("months/"+k)[S.months[k]?"update":"set"]({...(S.months[k]?{}:{label:mLabel(k)}),paid:{[r.id]:{d:e.date,a:+e.amount,acc:e.account||r.account,...ow}}});
+    await S.db.doc("recurring/"+r.id).update({...(mk.length>=3&&!(r.match||[]).includes(mk)?{match:[...(r.match||[]),mk]}:{}),...(e.account&&e.account!==r.account?{account:e.account}:{})});
+    await S.db.doc("expenses/"+e.id).delete();toast(`${r.name} : prélèvement du ${dmy(e.date)} reconnu`)}}catch(_){}
+  autoSeenBusy=false}
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
@@ -973,7 +990,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-b]");if(b)
   S.view=b.dataset.b;S.more=false;try{sessionStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
   if(S.more&&e.target.id==="sheet"){S.more=false;syncNav()}});
 function render(){
-  planCache.clear();
+  planCache.clear();clearTimeout(render.seen);render.seen=setTimeout(autoSeenLate,800);
   syncNav();
   document.getElementById("monthLbl").textContent=mLabel(S.month);
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===S.view));
@@ -1758,7 +1775,7 @@ function cardEst(a){const sq=S.settings.splitQ??.5;const by={};S.expenses.filter
 function subExpenses(){
   if(!S.db||S.expUnsub)return;
   if(S.expUnsub)S.expUnsub();
-  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits();fixAmex()},()=>{});
+  S.expUnsub=S.db.collection("expenses").limit(1000).onSnapshot(s=>{S.expRaw=s.docs.map(d=>({id:d.id,...d.data()}));S.expenses=applyShare(S.expRaw);render();autoEndCredits();fixAmex();autoSeenLate()},()=>{});
 }
 /* ---------- réglages : sauvegarde, invitation, apparence (nouvel écran) ---------- */
 const SYNC={live:"Temps réel actif",online:"En ligne",offline:"Hors ligne : dernières données enregistrées",error:"Connexion perdue, nouvel essai…",init:"Connexion…"};
