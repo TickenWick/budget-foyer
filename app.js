@@ -52,7 +52,7 @@ const amtFor=(r,k)=>!inMonth(r,k)||!freqDue(r,k)?0:r.amounts&&r.amounts[k]!=null
 const norm=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function toast(t){const el=document.getElementById("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 async function write(fn,ok){if(!S.db){toast("Enregistrement impossible : connecte-toi d'abord.");return false}
-  try{await fn();if(ok)toast(ok);return true}catch(e){toast(e&&e.code==="quota_exceeded"?"Espace plein : supprime d'anciennes dépenses.":e&&e.code==="offline"?"Hors ligne : modification non enregistrée.":"Échec de l'enregistrement, réessaie.");return false}}
+  try{await fn();if(ok)toast(ok);return true}catch(e){S.lastErr=String((e&&(e.message||e.code))||e||"").slice(0,160);toast(e&&e.code==="quota_exceeded"?"Espace plein : supprime d'anciennes dépenses.":e&&e.code==="offline"?"Hors ligne : modification non enregistrée.":"Échec de l'enregistrement, réessaie.");return false}}
 
 /* ---------- calculs ---------- */
 function monthData(k){
@@ -1531,7 +1531,8 @@ async function doImport(im){let n=0,stop=false;const ids=[];let tot=0;
   // prélèvement reconnu à son montant et sa date (libellé inconnu, autre compte) : c'est la charge fixe, pas une dépense de plus
   {const taken=new Set();for(const g of im.groups)for(const o of g.ops)if(o.recId)taken.add(o.date.slice(0,7)+"/"+o.recId);
     for(const g of im.groups)for(const o of g.ops){if(!o.keep||o.dup)continue;const gid=seenGuess(g,o,taken);if(gid){taken.add(o.date.slice(0,7)+"/"+gid);o.recId=gid;o.rec=(S.recurring.find(r=>r.id===gid)||{}).name||null;o.keep=false}}}
-  for(const g of im.groups){if(stop)break;
+  // une liste qui ne s'enregistre pas n'empêche plus les autres comptes (ni leur solde) d'être mis à jour
+  for(const g of im.groups){
     const batch=[],crs=[];
     for(const o of g.ops.filter(o=>o.keep)){const id="imp-"+hash(g.acc+o.date+o.label+o.amount);
       batch.push({collection:"expenses",id,amount:o.amount,data:{date:o.date,month:o.month||o.date.slice(0,7),label:o.label,amount:o.amount,cat:o.cat,payer:o.payer,account:g.acc,internal:o.internal,source:"relevé",...(o.amex?{amex:true}:{})}})}
@@ -1540,9 +1541,9 @@ async function doImport(im){let n=0,stop=false;const ids=[];let tot=0;
       crs.push({collection:"expenses",id,data:{date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:"Crédits & dettes",payer:o.payer,account:g.acc,internal:true,coveredBy:o.rec||"Paiement en plusieurs fois",credit:true,planned:!!o.rec,source:"relevé"}})}
     if(batch.length||crs.length){if(await write(()=>S.db.bulkSet(batch.concat(crs)))){batch.forEach(b=>{n++;ids.push(b.id);tot+=b.amount});crs.forEach(c=>ids.push(c.id))}else stop=true}
     const ga=S.accounts.find(a=>a.id===g.acc);
-    if(!stop&&g.num&&ga&&!(ga.numbers||[]).includes(g.num))await write(()=>S.db.doc("accounts/"+g.acc).update({numbers:[...(ga.numbers||[]),g.num]}));
-    if(!stop&&g.bal&&g.balNewer)await write(()=>S.db.doc("accounts/"+g.acc).update({balance:g.bal.v,updatedAt:g.bal.date+"T23:00:00Z"}))}
-  if(!stop)await recordSeen(im.groups);
+    if(g.num&&ga&&!(ga.numbers||[]).includes(g.num))await write(()=>S.db.doc("accounts/"+g.acc).update({numbers:[...(ga.numbers||[]),g.num]}));
+    if(g.bal&&g.balNewer)await write(()=>S.db.doc("accounts/"+g.acc).update({balance:g.bal.v,updatedAt:g.bal.date+"T23:00:00Z"}))}
+  await recordSeen(im.groups);
   const skip=k=>im.groups.flatMap(g=>g.ops.filter(o=>!o.keep&&k(o)).map(o=>({...o,acc:g.acc})));
   return{n,tot,ids,stop,groups:im.groups.map(g=>({acc:g.acc,title:g.title,period:g.period,check:g.check,bal:g.balNewer?g.bal:null,n:g.ops.filter(o=>o.keep).length,cats:g.ops.filter(o=>o.keep).reduce((m,o)=>(m[o.cat]=(m[o.cat]||0)+o.amount,m),{})})),
     dup:skip(o=>o.dup),fixe:skip(o=>!o.dup&&o.rec),vir:skip(o=>!o.dup&&!o.rec&&o.internal),bnpl:skip(o=>!o.dup&&o.bnpl),errs:im.errs||[]}}
@@ -1557,7 +1558,7 @@ function importDone(){const r=S.importDone;const accN=id=>(S.accounts.find(a=>a.
     ${r.bnpl.length?`<div class="alert" style="--ac:var(--warn);margin-top:10px"><span><b>${r.bnpl.length} échéance${r.bnpl.length>1?"s":""} de paiement en plusieurs fois</b> pour ${eur(r.bnpl.reduce((s,o)=>s+o.amount,0))}, non reconnue${r.bnpl.length>1?"s":""} dans tes charges fixes. Ajoute-les dans le Prévisionnel avec leur durée pour qu'elles soient comptées.</span></div>${sk("paiements en plusieurs fois",r.bnpl,1)}`:""}
     ${!r.dup.length&&!r.fixe.length&&!r.vir.length&&!r.bnpl.length?`<p class="small muted">Aucune.</p>`:""}
     ${r.errs.length?`<p class="notice small" style="margin-top:10px">Fichier${r.errs.length>1?"s":""} non lu${r.errs.length>1?"s":""} : ${r.errs.map(esc).join(", ")}</p>`:""}
-    ${r.stop?`<p class="notice small" style="margin-top:10px">L'import s'est arrêté avant la fin. Relance-le : les opérations déjà importées seront ignorées.</p>`:""}
+    ${r.stop?`<p class="notice small" style="margin-top:10px">Une partie de l'import n'a pas pu être enregistrée. Relance-le : les opérations déjà importées seront ignorées.${S.lastErr?`<br><span class="muted">Détail : ${esc(S.lastErr)}</span>`:""}</p>`:""}
     <p class="small muted" style="margin:12px 0 0">Une catégorie à corriger ? Change-la dans Dépenses : les prochains imports du même commerçant suivront.</p>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn primary" data-go="depenses">Voir les dépenses</button>${r.ids.length?(isPend("u")?`<button class="btn" id="impUndo" style="background:var(--bad);color:#fff;border-color:var(--bad)">Supprimer ces opérations ?</button>`:`<button class="btn" id="impUndo">Annuler cet import</button>`):""}<button class="btn ghost" id="impClose">Fermer</button></div></div>`}
 function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)}
