@@ -661,6 +661,10 @@ async function autoSeenLate(){if(!S.db||autoSeenBusy||!S.monthsLoaded)return;aut
     await S.db.doc("recurring/"+r.id).update({...(mk.length>=3&&!(r.match||[]).includes(mk)?{match:[...(r.match||[]),mk]}:{}),...(e.account&&e.account!==r.account?{account:e.account}:{})});
     await S.db.doc("expenses/"+e.id).delete();toast(`${r.name} : prélèvement du ${dmy(e.date)} reconnu`)}}catch(_){}
   autoSeenBusy=false}
+// solde envoyé par la banque à une date passée (solde de clôture) : on y ajoute les opérations passées depuis
+function balAfter(b,ops,acc){if(!b)return null;if(acc&&acc.deferredCard)return{v:b.v,date:b.date};
+  const later=(ops||[]).filter(o=>o.date&&o.date>b.date);if(!later.length)return{v:b.v,date:b.date};
+  return{v:Math.round((b.v+later.reduce((s,o)=>s+(+o.amount||0),0))*100)/100,date:later.reduce((m,o)=>o.date>m?o.date:m,b.date)}}
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
@@ -2010,7 +2014,7 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
         if(!acc.debits){try{old=(await bankCall("sync",{id:l.id,from:new Date(Date.now()-85*864e5).toISOString().slice(0,10)})).ops||[]}catch(_){}}
         await keepCardInfo(acc,old.concat(ops),r.pending,l.id)}const credits=ops.filter(o=>o.amount>0).reduce((s,o)=>s+o.amount,0);
       groups.push({cardLink:!!(acc.deferredCard&&((r.pending||[]).length||/carte|card|\bcb\b/i.test(l.label||""))),acc:acc.id,known:true,title:l.aspsp_name+" en direct",period:`${/carte|card|cb\b/i.test(l.label||"")?"carte · ":""}depuis le ${from.split("-").reverse().join("/")}`,check:null,credits,
-        bal:r.balance?{v:r.balance.v,date:r.balance.date}:null,inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
+        bal:balAfter(r.balance,ops,acc),inc:ops.filter(o=>o.amount>0),ops:ops.filter(o=>o.amount<0).map(o=>classify(acc,o.date,o.label,o.extra,Math.round(-o.amount*100)/100))});
       l.last_sync=new Date().toISOString()}
     catch(e){if(/ne répond pas|limite/i.test(e.message||""))try{localStorage.setItem(bkBusyKey(l.id),String(Date.now()))}catch(_){}
       if(!auto)errs.push(`${l.aspsp_name}${l.label?" · "+l.label:""} : ${e.message}`)}}

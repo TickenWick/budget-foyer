@@ -190,7 +190,9 @@ export async function handle(req: Request, env: Env, fetchFn: typeof fetch = fet
       try {
         const b = await eb(`/accounts/${uid}/balances`, {}, true);
         const list: any[] = b.balances || [];
-        const pick = ["CLBD", "ITBD", "ITAV", "CLAV", "XPCD", "OTHR"].map(t => list.find(x => x.balance_type === t)).find(Boolean) || list[0];
+        // le solde le plus récent (un solde de clôture peut dater de plusieurs jours) ; à date égale : comptabilisé avant disponible
+        const rank = ["ITBD", "CLBD", "XPCD", "OTHR", "ITAV", "CLAV"], r = (x: any) => { const i = rank.indexOf(x.balance_type); return i < 0 ? 9 : i };
+        const pick = list.slice().sort((x, y) => String(y.reference_date || "9999").localeCompare(String(x.reference_date || "9999")) || r(x) - r(y))[0];
         if (pick) balance = { v: +pick.balance_amount.amount, date: (pick.reference_date || new Date().toISOString()).slice(0, 10) };
       } catch (_) { /* le solde est facultatif */ }
       const conv = (t: any, pend: boolean) => {
