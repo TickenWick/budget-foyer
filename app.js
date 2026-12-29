@@ -1067,6 +1067,9 @@ function vFixes(){
         <td class="a-act"><label class="mob small muted">Active </label><input type="checkbox" data-f="active" ${r.active?"checked":""} aria-label="Active"></td>
         <td class="a-del">${delBtn(`data-del="${r.id}"`,"d:"+r.id,"Supprimer "+r.name)}</td></tr>`).join("")}</tbody>
     </table></div>
+    ${(()=>{const done=S.recurring.filter(r=>finished(r)&&(f==="tous"||r.payer===f)).sort((a,b)=>b.until.localeCompare(a.until));if(!done.length)return "";
+      return `<details style="margin-top:12px"><summary class="small"><b>Terminées (${done.length})</b> <span class="muted">· dernière échéance passée, plus comptées dans les mois suivants</span></summary>
+      <div class="rows small" style="margin-top:8px">${done.map(r=>`<div class="row"><span><b>${esc(r.name)}</b> <span class="pill ${r.payer==="commun"?"c":r.payer==="quentin"?"q":"j"}">${PAYERS[r.payer]}</span><div class="muted">${eur(+r.amount||0)} · dernière en ${mLabel(r.until).toLowerCase()}</div></span><button class="btn small ghost" data-unend="${esc(r.id)}">Reprendre</button></div>`).join("")}</div></details>`})()}
     ${S.recurring.length?"":`<div class="empty">Tes charges récurrentes apparaîtront ici. Ajoute la première ci-dessous.</div>`}
   </div>
   <div class="card"><h2>Ajouter une charge</h2>
@@ -1584,6 +1587,7 @@ main.addEventListener("click",async e=>{
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
   if(t.dataset.notdaily){const a=S.accounts.find(x=>x.id===t.dataset.notdaily);await write(()=>S.db.doc("accounts/"+a.id).update({notDaily:true}),`${a.name} : plus compté comme compte du quotidien`);return}
   if(t.dataset.prdel){const k=t.dataset.prdel;await write(()=>S.db.doc(mineDoc()).update({payerRules:{[k]:null}}),"Règle oubliée");return}
+  if(t.dataset.unend){const r=S.recurring.find(x=>x.id===t.dataset.unend);if(!r)return;await write(()=>S.db.doc("recurring/"+r.id).update({until:null}),`${r.name} reprend (sans fin) : choisis sa durée si besoin`);return}
   if(t.dataset.envmove){const[id,acc,m]=t.dataset.envmove.split("|");const r=S.recurring.find(x=>x.id===id);const a=S.accounts.find(x=>x.id===acc);
     await write(()=>S.db.doc("recurring/"+id).update({accFrom:{[m]:acc}}),`${r.cat||r.name} : ${a.name} à partir de ${mLabel(m).toLowerCase()}`);return}
   if(t.dataset.envundo){const r=S.recurring.find(x=>x.id===t.dataset.envundo);const af={};Object.keys(r.accFrom||{}).filter(m=>m>CUR).forEach(m=>af[m]=null);
