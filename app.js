@@ -456,7 +456,7 @@ function splitBox(l,k,st,sq){if(!l.length)return "";
   return `<div class="card" style="margin:0 0 10px;padding:12px 14px;box-shadow:none"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Achats de ${MN[+k.slice(5)-1].toLowerCase()}</b><span class="small muted">${st}${k===CUR?"":`, en ${MN[+shiftM(k,1).slice(5)-1].toLowerCase()}`}</span></div>
     <div style="font-size:26px;font-weight:700;margin:4px 0" class="amt">${eur(T)}</div>
     ${!g.commun.length&&!g.autre.length?`<div class="small muted" style="margin:2px 0 6px">Tout est compté pour toi. Choisis <b>Juliette</b> ou <b>Commun</b> sur les achats qui ne sont pas à toi :</div>`:""}
-    ${line("À toi",g.moi,"",k===CUR)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${line(`Pour ${on}`,g.autre)}
+    ${line("À toi",g.moi,"",k===CUR)}${line("Communs",g.commun,`ta part ${eur(S_(g.commun)*(1-shO),0)}`)}${g.autre.length?line(`Pour ${on}`,g.autre):`<div class="catbar small" style="opacity:.8"><span>Pour ${esc(on)}</span><span class="muted">aucun achat · choisis « ${esc(on)} » dans le menu d'un achat</span></div>`}
     ${owe>=1?`<div class="small" style="margin-top:6px">→ <b>${esc(on)} te doit ${eur(owe)}</b>${g.commun.length?` (ses achats + sa part des communs)`:""}. Demande-le avant le prélèvement.
       <button class="btn small" style="margin-top:6px" data-copyowe="${(window.BF_owe=window.BF_owe||{},BF_owe[k]=oweText(on,k,g,shO,owe),k)}">Copier le détail pour ${esc(on)}</button></div>`:""}</div>`}
 // détail à envoyer à l'autre (Messages…) : ses achats sur la carte et sa part des achats communs
@@ -1187,8 +1187,13 @@ const carried=new Set();function carryPayer(e,w){if(carried.has(e.id)||!S.db)ret
 function cardOps(a){const A=e=>+e.amount||0;
   const L=S.expenses.filter(e=>e.account===a.id&&e.date&&!e.internal&&!e.amex&&!(e.credit&&e.planned)&&!DEBIT_RE.test(norm(e.label||"")));
   const near=(e,o)=>Math.abs(A(e)-o.amount)<0.01&&Math.abs(new Date(e.date)-new Date(o.date))<=8*864e5;
-  const pend=[...(a.encours||[]),...Object.values(a.encoursBy||{}).flat()].filter((o,i,arr)=>arr.findIndex(x=>x.date===o.date&&x.amount===o.amount&&x.label===o.label)===i);
-  const ek=o=>(o.date+"|"+o.amount+"|"+norm(o.label||"").slice(0,24)).replace(/[.§~$#\[\]/]/g,"_"),ep=a.encPayer||{};
+  const lk=o=>norm(String(o.label||"").split("\\")[0]).replace(/^(carte|cb|paiement)\s+/,"").slice(0,10);
+  const ek0=o=>(o.date+"|"+o.amount+"|"+norm(o.label||"").slice(0,24)).replace(/[.§~$#\[\]/]/g,"_"),ep0=a.encPayer||{};
+  const raw=[...(a.encours||[]),...Object.values(a.encoursBy||{}).flat()],pend=[];
+  for(const o of raw){const same=pend.find(x=>x.date===o.date&&Math.abs(x.amount-o.amount)<0.005&&lk(x.orig)===lk(o));if(same){same.keys.push(ek0(o));continue}
+    pend.push({...o,orig:o,keys:[ek0(o)],label:String(o.label||"").split("\\")[0].trim()||o.label})}
+  // le choix « à qui » reste attaché à l'opération, quel que soit le libellé (carte ou compte) sous lequel il a été fait
+  const ek=o=>o.keys?o.keys[0]:ek0(o),ep=new Proxy(ep0,{get:(t,k)=>{if(t[k])return t[k];const p=pend.find(x=>x.keys&&x.keys[0]===k);return p?p.keys.map(x=>t[x]).find(Boolean):undefined}});
   const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);const w=ep[ek(o)];if(w&&m.payer!==w&&!m.payerSet)carryPayer(m,w);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,key:ek(o),date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ep[ek(o)]||payRules()[mKey(o.label)]||(c.cat==="Courses"?"commun":ownerOf(a)==="commun"?"commun":ownerOf(a)),account:a.id,pending:true}});
   const all=L.concat(enc);
   for(const[dm,D]of Object.entries(a.debits||{})){const pm=shiftM(dm,-1),got=all.filter(e=>e.date.slice(0,7)===pm).reduce((t,e)=>t+A(e),0);
