@@ -1604,6 +1604,7 @@ main.addEventListener("click",async e=>{
       await S.db.doc("recurring/"+rid).update({...(key.length>=3&&!(r.match||[]).includes(key)?{match:[...(r.match||[]),key]}:{}),...(e.account&&e.account!==r.account?{account:e.account}:{})});
       await S.db.doc("expenses/"+eid).delete()},`${r.name} : vu le ${dmy(e.date)}, reconnu automatiquement la prochaine fois`);return}
   if(t.dataset.amexcancel){await write(()=>S.db.doc(mineDoc()).update({amexCancelled:CUR,amexUntil:amexM("amexUntil")||shiftM(CUR,-1)}),"Amex annulée : plus de rappel");return}
+  if(t.id==="faceT"){if(BF_lock.enabled()){BF_lock.disable();toast("Face ID désactivé")}else{try{await BF_lock.enable();toast("Face ID activé : il sera demandé à l'ouverture")}catch(e){toast(e&&e.name==="NotAllowedError"?"Face ID annulé":"Face ID indisponible sur cet appareil")}}render();return}
   if(t.id==="girlyT"){try{localStorage.setItem("bf.girly",isGirly()?"0":"1")}catch(_){}applyGirly();render();return}
   if(t.id==="impCancel"){S.import=null;render();return}
   if(t.id==="impClose"){S.importDone=null;render();return}
@@ -1776,6 +1777,7 @@ function vReglages(){
     <div class="rows small" style="margin-top:10px">
       <div class="row"><span class="muted">Connecté avec</span><span style="overflow-wrap:anywhere;text-align:right">${esc(A.email||"—")}</span></div>
       <div class="row"><span class="muted">Je suis</span><span class="pill ${me==="juliette"?"j":"q"}">${PAYERS[me]||"—"}</span></div>
+      ${window.BF_lock&&BF_lock.supported()?`<div class="row"><span class="muted">Face ID à l'ouverture<div class="small">sur ce téléphone, après 1 minute hors de l'appli</div></span><button class="btn small" id="faceT" aria-pressed="${BF_lock.enabled()}">${BF_lock.enabled()?"Activé":"Désactivé"}</button></div>`:""}
       <div class="row"><span class="muted">Thème rose ✿</span><button class="btn small" id="girlyT" aria-pressed="${isGirly()}">${isGirly()?"Activé":"Désactivé"}</button></div>
       ${amexKnown()?`<div class="row"><span class="muted">Amex gratuite jusqu'en<div class="small">${amexM("amexCancelled")?"carte annulée":"rappel pour l'annuler un mois avant"}</div></span>${amexM("amexCancelled")?`<span class="pill good">annulée</span>`:`<input id="amexFree" type="month" value="${esc(amexM("amexFreeUntil")||"")}" style="max-width:150px">`}</div>`:""}
       <div class="row"><span class="muted">Synchronisation</span><span>${SYNC[S.syncStatus]||"—"}</span></div>

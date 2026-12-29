@@ -4,8 +4,8 @@
  * - le reste (bibliothèques, polices, icônes) ne change pas d'une version à l'autre : servi depuis le cache,
  *   et recopié de l'ancien cache lors d'une mise à jour au lieu d'être retéléchargé ;
  * - les échanges avec Supabase ne passent jamais par le cache. */
-const VERSION = "bf-1.0.58";
-const CODE = ["./", "index.html", "app.js", "db.js", "config.js", "manifest.webmanifest"];
+const VERSION = "bf-1.0.59";
+const CODE = ["./", "index.html", "lock.js", "app.js", "db.js", "config.js", "manifest.webmanifest"];
 const STATIC = ["vendor/supabase.js", "vendor/pdf.min.js", "vendor/pdf.worker.min.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "fonts/bricolage-grotesque-latin-500-normal.woff2", "fonts/bricolage-grotesque-latin-700-normal.woff2",
