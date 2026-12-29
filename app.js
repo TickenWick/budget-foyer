@@ -685,9 +685,12 @@ function balAfter(b,ops,acc){if(!b)return null;if(acc&&acc.deferredCard)return{v
   const later=(ops||[]).filter(o=>o.date&&o.date>b.date);if(!later.length)return{v:b.v,date:b.date};
   return{v:Math.round((b.v+later.reduce((s,o)=>s+(+o.amount||0),0))*100)/100,date:later.reduce((m,o)=>o.date>m?o.date:m,b.date)}}
 // demandé une fois : l'enveloppe « Logement » (achats pour la maison) n'est plus voulue ; le loyer et les charges fixes ne sont pas touchés
-let dropLogDone=false;async function dropLogementEnv(){if(dropLogDone||!S.db||!S.loadedOnce||(S.settings||{}).dropLogEnv)return;dropLogDone=true;
-  const l=S.recurring.filter(r=>r.budget&&r.cat==="Logement");
-  try{for(const r of l)await S.db.doc("recurring/"+r.id).delete();await S.db.doc("settings/main").update({dropLogEnv:true});if(l.length)toast("Enveloppe Logement supprimée")}catch(_){dropLogDone=false}}
+let dropLogDone=false;async function dropLogementEnv(){if(dropLogDone||!S.db||!S.loadedOnce||(S.settings||{}).dropLogEnv2)return;dropLogDone=true;
+  const l=S.recurring.filter(r=>r.budget&&(norm(r.cat||"")==="logement"||norm(r.name||"")==="logement"));
+  // si la suppression est refusée (enveloppe privée de l'autre…), on la met de côté (inactive) : elle n'apparaît plus
+  for(const r of l){try{await S.db.doc("recurring/"+r.id).delete()}catch(_){try{await S.db.doc("recurring/"+r.id).update({active:false})}catch(e){S.lastErr=String(e&&e.message||e)}}}
+  try{await S.db.doc("settings/main").update({dropLogEnv2:true})}catch(_){}
+  if(l.length)toast(S.recurring.some(r=>l.includes(r)&&r.active)?"Enveloppe Logement : suppression impossible ("+(S.lastErr||"refusée")+")":"Enveloppe Logement supprimée")}
 async function fixAmex(){if(!S.db)return;
   for(const e of (S.expRaw||[]).filter(e=>!e.amex&&e.date&&!amexFixed.has(e.id)&&isAmex(norm(e.label||"")))){amexFixed.add(e.id);const pk=shiftM(e.date.slice(0,7),-1);
     try{await S.db.doc("expenses/"+e.id).update({amex:true,credit:false,internal:false,coveredBy:null,planned:false,cat:"Autres",month:pk,label:`Carte Amex (achats de ${mLabel(pk).toLowerCase()})`})}catch(_){}}
