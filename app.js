@@ -52,7 +52,7 @@ const amtFor=(r,k)=>!inMonth(r,k)||!freqDue(r,k)?0:r.amounts&&r.amounts[k]!=null
 const norm=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function toast(t){const el=document.getElementById("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 async function write(fn,ok){if(!S.db){toast("Enregistrement impossible : connecte-toi d'abord.");return false}
-  try{await fn();if(ok)toast(ok);return true}catch(e){S.lastErr=String((e&&(e.message||e.code))||e||"").slice(0,160);toast(e&&e.code==="quota_exceeded"?"Espace plein : supprime d'anciennes dépenses.":e&&e.code==="offline"?"Hors ligne : modification non enregistrée.":"Échec de l'enregistrement, réessaie.");return false}}
+  try{await fn();if(ok)toast(ok);return true}catch(e){S.lastErr=String((e&&(e.message||e.code))||e||"").slice(0,160);toast(e&&e.code==="quota_exceeded"?"Espace plein : supprime d'anciennes dépenses.":e&&e.code==="offline"?"Hors ligne : modification non enregistrée.":"Échec de l'enregistrement, réessaie."+(S.lastErr?" ("+S.lastErr.slice(0,90)+")":""));return false}}
 
 /* ---------- calculs ---------- */
 function monthData(k){
@@ -540,7 +540,7 @@ function vAnalyse(){
           `<span class="muted">${r.editable&&sk==="f"?`Objectif <input class="inl tgt" type="number" step="5" inputmode="decimal" data-tgt="${r.k}" value="${Math.round(r.tgt)}" aria-label="Objectif ${esc(r.t)}"> € par mois`:`Objectif ${eur(tS,0)} par mois`}</span>
           ${r.gain[sk]>0.5?`<span style="color:var(--good)"><b>+${eur(r.gain[sk],0)}</b> d'épargne</span>`:r.k==="courses"?`<span style="color:var(--good)">dans le budget</span>`:""}`}</div>
         <div class="cut-x"><details class="cutdet"><summary class="small"><span class="edit">voir le détail</span></summary>${detList(r,sk,sq,n)}</details></div></div>`}).join("")}</div>`};
-  return `${vEnv()}${vZero()}${vCarte()}${vDiffere()}
+  return `${vEnv()}${vZero()}${vDiffere()}
   <div class="head"><div class="small muted">${months.length?`Dépenses réelles sur ${n} mois de relevés : ${months.map(m=>mLabel(m).toLowerCase()).join(", ")}`:"Pas encore de mois complet importé"}</div>${seg}</div>
   <div class="kpis">
     <div class="kpi"><span class="label">Dépenses courantes</span><span class="v">${eur(courTot,0)}</span><span class="small muted">par mois, pour info (non déduit)</span></div>
@@ -1142,7 +1142,8 @@ function vDepenses(){
   const today=S.month===CUR?now.toISOString().slice(0,10):`${S.month}-01`;
   const b=S.settings.budgets||{};
   const im=S.import;
-  return `
+  // carte à débit différé : ses achats et à qui ils sont, en tête des dépenses
+  return `${S.month>=CUR?vCarte():""}
   <div class="card"><div class="head"><h2>Nouvelle dépense</h2><button class="btn" data-go="import">Importer des relevés</button></div>
     <form class="form" id="expForm" style="margin-top:12px">
       <label>Montant<input id="eAmt" type="number" step="0.01" inputmode="decimal" required placeholder="0,00"></label>
