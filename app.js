@@ -87,6 +87,8 @@ const expOps=(l,sh)=>l.slice().sort((a,b)=>String(b.date).localeCompare(String(a
 function catDetail(md,c){return opRows([...itemOps(md,i=>i.cat===c),...expOps(md.exp.filter(e=>(e.cat||"Autres")===c))])}
 const detAlert=(key,t,head,body)=>`<details class="alert pdet" style="--ac:var(--${t});display:block" ${dk(key)}><summary><span>${head} <span class="seed">voir le détail</span></span></summary>${body}</details>`;
 /* ---------- suivi des prélèvements (vus sur les relevés ou la banque en direct) ---------- */
+// compte d'une charge pour le mois k : on peut changer de compte à partir d'un mois (Courses sur le joint dès février)
+const accOf=(r,k)=>{let a=r.account;for(const[m,v]of Object.entries(r.accFrom||{}).sort())if(m<=k&&v)a=v;return a};
 const paidIn=k=>Object.fromEntries(Object.entries((S.months[k]&&S.months[k].paid)||{}).filter(([,v])=>v));
 const payMonth=d=>+String(d).slice(8,10)>=20?shiftM(String(d).slice(0,7),1):String(d).slice(0,7);
 // date jusqu'à laquelle les opérations du compte sont connues (dernière synchro ou dernier relevé)
@@ -121,10 +123,10 @@ function plan(k,opt={}){
   const isCur=!opt.full&&k===CUR, today=isCur?now.getDate():0;
   const ghosts=PRIV()?[...new Set(S.recurring.filter(r=>r.active&&r.account&&r.payer==="commun"&&!S.accounts.some(a=>a.id===r.account)).map(r=>r.account))].map(id=>({id,name:"Compte de "+PAYERS[OTHER()],owner:OTHER(),ghost:true,order:1e9})):[];
   const accs=S.accounts.concat(ghosts).sort((a,b)=>(a.order||0)-(b.order||0)).map(a=>{
-    let ch=S.recurring.filter(r=>r.active&&r.account===a.id&&amtFor(r,k)>0).map(r=>{
+    let ch=S.recurring.filter(r=>r.active&&accOf(r,k)===a.id&&amtFor(r,k)>0).map(r=>{
       const amt=amtFor(r,k), q=r.payer==="commun"?amt*sq:r.payer==="quentin"?amt:0, j=amt-q;
       const cs=isCur?chargeStatus(r,k):null;return{id:r.id,name:r.name,amt,q,j,day:r.day?+r.day:null,payer:r.payer,done:isCur&&(cs&&(cs.st==="ok"||cs.st==="diff")?true:cs&&cs.st==="late"?false:!!(r.day&&+r.day<today))}});
-    if(a.deferredCard){const pk=shiftM(k,-1);const bc=a.deferredUntil&&pk>=a.deferredUntil?new Set():budgetCats(k);const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
+    if(a.deferredCard){const pk=shiftM(k,-1);const bc=a.deferredUntil&&pk>=a.deferredUntil?new Set():new Set(S.recurring.filter(r=>r.active&&r.budget&&amtFor(r,pk)>0&&accOf(r,pk)===a.id).map(r=>r.cat));const ce=S.expenses.filter(e=>e.account===a.id&&e.month===pk&&!e.internal&&!bc.has(e.cat));
       if(ce.length){let amt=ce.reduce((s,e)=>s+(+e.amount||0),0),q=ce.reduce((s,e)=>s+(e.payer==="commun"?(+e.amount||0)*sq:e.payer==="quentin"?(+e.amount||0):0),0);
         // mois d'achats pas fini : on prévoit ce qu'il coûtera à la fin, pas seulement ce qui est déjà passé
         if(pk===CUR){const d=cardDebit(a,k),est=d.v-d.c;if(est>amt){q=q*est/amt;amt=est}}
@@ -140,6 +142,12 @@ function plan(k,opt={}){
     return{a,ch,need,rest,useBal,toSend,sendQ:toSend*rq,sendJ:toSend*(1-rq),tl,low,undated:ch.filter(c=>!c.day).length}});
   return{accs:accs.filter(x=>x.ch.length||x.a.balance!=null),margin,isCur,unassigned:S.recurring.filter(r=>r.active&&+r.amount>0&&!r.account&&r.payer==="commun")};
 }
+// enveloppe (Courses) payée avec la carte différée : proposer de la passer sur le compte joint à partir d'un mois
+function envMoveBox(tk){const jt=S.accounts.find(a=>a.kind==="joint"&&!a.deferredCard);if(!jt)return "";const from=tk>CUR?tk:shiftM(CUR,1);
+  return S.recurring.filter(r=>r.active&&r.budget&&r.payer==="commun"&&amtFor(r,tk)>0).map(r=>{const cur=S.accounts.find(a=>a.id===accOf(r,tk)),fm=Object.entries(r.accFrom||{}).find(([m])=>m>CUR);
+    if(fm&&fm[1]===jt.id)return `<div class="small" style="margin-top:10px">✓ ${esc(r.cat||r.name)} sur <b>${esc(jt.name)}</b> à partir de ${mLabel(fm[0]).toLowerCase()}. <button class="btn small ghost" data-envundo="${esc(r.id)}">Annuler</button></div>`;
+    if(!cur||!cur.deferredCard)return "";
+    return `<div class="alert" style="--ac:var(--accent);margin-top:10px"><span>Les <b>${esc((r.cat||r.name).toLowerCase())}</b> (${eur(amtFor(r,tk),0)}) sont payées avec ${esc(cur.name)}. <button class="btn small" data-envmove="${esc(r.id)}|${esc(jt.id)}|${from}">Les faire avec ${esc(jt.name)} à partir de ${mLabel(from).toLowerCase()}</button><div class="small muted" style="margin-top:4px">Les courses déjà payées avec la carte restent prévues pour son prélèvement du mois suivant.</div></span></div>`}).join("")}
 function vPlan(){
   if(S.month<CUR)return `<div class="empty">Le plan de virements concerne le mois en cours et les suivants. Reviens à ${mLabel(CUR).toLowerCase()} avec la flèche ›.</div>`;
   const ahead=S.month===CUR&&now.getDate()>=20, tk=ahead?shiftM(CUR,1):S.month;
@@ -160,8 +168,9 @@ function vPlan(){
         ${tr.map(x=>{const up=x.useBal?x.ch.filter(c=>!c.done):x.ch;const sq2=S.settings.splitQ??.5;
           // la carte différée mélange achats communs (partagés) et achats perso : on sépare les deux
           const split=c=>{if(c.id!=="carte")return c.payer===who?{o:c[W],m:0}:{o:0,m:c[W]};const comTot=sq2<1?c.j/(1-sq2):0,m=W==="q"?comTot*sq2:c.j;return{o:c[W]-m,m}};
-          const own=up.reduce((s,c)=>s+split(c).o,0),com=up.reduce((s,c)=>s+split(c).m,0),rest=send(x)-com-own;
-          const parts=[com>0.005?`part du commun ${eur(com)}`:"",own>0.005?`charges perso ${eur(own)}`:"",rest>0.5?`marge ${eur(rest)}`:rest<-0.5?`déjà sur le compte −${eur(-rest)}`:""].filter(Boolean).join(" · ");
+          const nc=up.filter(c=>c.id!=="carte"),cc=up.find(c=>c.id==="carte"),card=cc?cc[W]:0;
+          const own=nc.reduce((s,c)=>s+split(c).o,0),com=nc.reduce((s,c)=>s+split(c).m,0),rest=send(x)-com-own-card;
+          const parts=[card>0.005?`achats carte de ${MN[+shiftM(tk,-1).slice(5)-1].toLowerCase()} ${eur(card)}`:"",com>0.005?`part du commun ${eur(com)}`:"",own>0.005?`charges perso ${eur(own)}`:"",rest>0.5?`marge ${eur(rest)}`:rest<-0.5?`déjà sur le compte −${eur(-rest)}`:""].filter(Boolean).join(" · ");
           return `<div class="row"><span>→ ${lbl(x)}${parts?`<div class="small muted">${parts}</div>`:""}</span><span class="amt"><b>${eur(Math.ceil(send(x)))}</b></span></div>`}).join("")||`<div class="small muted">Aucun virement nécessaire.</div>`}
         ${tr.length?`<div class="row" style="border-top:1px solid var(--line);padding-top:6px;margin-top:4px"><span><b>Total à virer</b></span><span class="amt"><b>${eur(tot)}</b></span></div>`:""}
         ${contrib!=null&&Math.abs(contrib-p.accs.filter(x=>ownerOf(x.a)==="commun").reduce((s,x)=>s+send(x),0))>1?`<div class="row small"><span class="muted">Pour info, prévu dans son tableau pour le commun</span><span class="amt">${eur(contrib)}</span></div>`:""}
@@ -174,6 +183,7 @@ function vPlan(){
   return `
   <div class="card"><div class="head"><h2>${ahead?`Avec la paie de fin ${MN[+CUR.slice(5)-1].toLowerCase()}, pour ${mLabel(tk).toLowerCase()}`:`Virements à faire en ${mLabel(tk).toLowerCase()}`}</h2><span class="small muted">marge de sécurité ${eur(p.margin,0)} par compte</span></div>
     <p class="small muted" style="margin:6px 0 0">${p.isCur?"Calculé avec les soldes saisis ce mois-ci dans l'onglet Comptes et les prélèvements qui restent à passer. Sans solde du mois, c'est le total du mois.":"Prévision pour le mois complet, à partir des charges fixes et des prévisionnels."} Les charges communes sont partagées à ${Math.round((S.settings.splitQ??.5)*100)} / ${100-Math.round((S.settings.splitQ??.5)*100)}.</p>
+    ${envMoveBox(tk)}
     ${p.unassigned.length?`<div class="alert" style="--ac:var(--warn);margin-top:10px"><span><b>${p.unassigned.length} charge${p.unassigned.length>1?"s":""} commune${p.unassigned.length>1?"s":""} sans compte</b> (${p.unassigned.map(r=>esc(r.name)).join(", ")}) : choisis leur compte dans Charges fixes.</span></div>`:""}
   </div>
   <div class="people">${seeW("q")?person("q","quentin","Quentin"):""}${seeW("j")?person("j","juliette","Juliette"):""}</div>
@@ -1552,6 +1562,10 @@ main.addEventListener("click",async e=>{
   if(t.dataset.recamt){const[rid,v]=t.dataset.recamt.split("|");const r=S.recurring.find(x=>x.id===rid);if(!r||!(+v>0))return;const am={...(r.amounts||{})};Object.keys(am).filter(k=>k>=CUR).forEach(k=>delete am[k]);
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
   if(t.dataset.notdaily){const a=S.accounts.find(x=>x.id===t.dataset.notdaily);await write(()=>S.db.doc("accounts/"+a.id).update({notDaily:true}),`${a.name} : plus compté comme compte du quotidien`);return}
+  if(t.dataset.envmove){const[id,acc,m]=t.dataset.envmove.split("|");const r=S.recurring.find(x=>x.id===id);const a=S.accounts.find(x=>x.id===acc);
+    await write(()=>S.db.doc("recurring/"+id).update({accFrom:{[m]:acc}}),`${r.cat||r.name} : ${a.name} à partir de ${mLabel(m).toLowerCase()}`);return}
+  if(t.dataset.envundo){const r=S.recurring.find(x=>x.id===t.dataset.envundo);const af={};Object.keys(r.accFrom||{}).filter(m=>m>CUR).forEach(m=>af[m]=null);
+    await write(()=>S.db.doc("recurring/"+r.id).update({accFrom:af}),"Annulé");return}
   if(t.dataset.setmargin){const v=+t.dataset.setmargin;await write(()=>S.db.doc("settings/main").update({margin:v}),`Marge de sécurité : ${eur(v,0)} par compte`);return}
   if(t.dataset.noskip){const r=S.recurring.find(x=>x.id===t.dataset.noskip);if(!r)return;
     await write(()=>S.db.doc("recurring/"+r.id).update({amounts:{...(r.amounts||{}),[CUR]:0}}),`${r.name} : rien ce mois-ci (modifiable dans le Prévisionnel)`);return}
