@@ -118,7 +118,11 @@ function chargePill(r){if(S.month!==CUR&&S.month!==baseM())return "";const c=cha
   if(c.st==="late"){const cs=lateCands(r);return ` <span class="pill bad" style="font-size:11px">pas encore vu (prévu le ${+r.day})</span> <button class="btn small" data-noskip="${esc(r.id)}">Pas prélevé ce mois-ci</button>${cs.map(e=>`<div class="small muted" style="margin-top:4px">Peut-être « ${esc(e.label)} », ${eur(e.amount)} le ${dmy(e.date)}${e.account!==r.account?` sur ${esc((S.accounts.find(a=>a.id===e.account)||{}).name||"un autre compte")}`:""} <button class="btn small" data-seenpick="${esc(r.id)}|${esc(e.id)}">C'est lui</button></div>`).join("")}`}
   return ""}
 /* ---------- plan de virements ---------- */
-function plan(k,opt={}){
+// le plan d'un mois sert à plusieurs cartes du même écran : calculé une fois, oublié juste après l'affichage
+const planCache=new Map();let planTick=0;
+function plan(k,opt={}){const key=k+"|"+(opt.full?1:0)+"|"+(opt.full===false?0:1);if(planCache.has(key))return planCache.get(key);
+  const v=planRaw(k,opt);planCache.set(key,v);if(!planTick){planTick=1;setTimeout(()=>{planCache.clear();planTick=0},0)}return v}
+function planRaw(k,opt={}){
   const sq=S.settings.splitQ??.5, margin=opt.full?0:+(S.settings.margin??50);
   const isCur=!opt.full&&k===CUR, today=isCur?now.getDate():0;
   const ghosts=PRIV()?[...new Set(S.recurring.filter(r=>r.active&&r.account&&r.payer==="commun"&&!S.accounts.some(a=>a.id===r.account)).map(r=>r.account))].map(id=>({id,name:"Compte de "+PAYERS[OTHER()],owner:OTHER(),ghost:true,order:1e9})):[];
@@ -148,6 +152,19 @@ function envMoveBox(tk){const jt=S.accounts.find(a=>a.kind==="joint"&&!a.deferre
     if(fm&&fm[1]===jt.id)return `<div class="small" style="margin-top:10px">✓ ${esc(r.cat||r.name)} sur <b>${esc(jt.name)}</b> à partir de ${mLabel(fm[0]).toLowerCase()}. <button class="btn small ghost" data-envundo="${esc(r.id)}">Annuler</button></div>`;
     if(!cur||!cur.deferredCard)return "";
     return `<div class="alert" style="--ac:var(--accent);margin-top:10px"><span>Les <b>${esc((r.cat||r.name).toLowerCase())}</b> (${eur(amtFor(r,tk),0)}) sont payées avec ${esc(cur.name)}. <button class="btn small" data-envmove="${esc(r.id)}|${esc(jt.id)}|${from}">Les faire avec ${esc(jt.name)} à partir de ${mLabel(from).toLowerCase()}</button><div class="small muted" style="margin-top:4px">Les courses déjà payées avec la carte restent prévues pour son prélèvement du mois suivant.</div></span></div>`}).join("")}
+function alertHtml(md,t,h,c){return c?detAlert("bud:"+c,t,h,opRows(expOps(md.exp.filter(e=>!e.internal&&e.cat===c)))):`<div class="alert" style="--ac:var(--${t})"><span>${h}</span></div>`}
+// tout ce qui demande une réponse, au même endroit : alertes, achats à classer, règles apprises
+function vVerif(){const md=monthData(CUR),al=alerts(md),rk=t=>t==="bad"?0:t==="warn"?1:2;
+  const vis=e=>{const a=S.accounts.find(x=>x.id===e.account);return !PRIV()||!a||ownerOf(a)===S.me||ownerOf(a)==="commun"};
+  const todo=S.expenses.filter(e=>!e.internal&&e.cat==="Autres"&&e.date>=shiftM(CUR,-1)&&vis(e)).sort((x,y)=>y.date<x.date?-1:1).slice(0,40);
+  const rules=Object.entries(payRules()).filter(([,v])=>v);
+  return `<div class="card"><div class="head"><h2>À vérifier</h2><span class="pill ${al.some(a=>a[0]==="bad")?"bad":al.length?"warn":"good"}">${al.length||"rien"}</span></div>
+    <div class="alerts" style="margin-top:12px">${S.month===CUR?amexAlert():""}${al.slice().sort((x,y)=>rk(x[0])-rk(y[0])).map(([t,h,c])=>alertHtml(md,t,h,c)).join("")||`<div class="empty">Rien à signaler pour ${mLabel(CUR).toLowerCase()}.</div>`}</div></div>
+  ${todo.length?`<div class="card"><h2>Achats à classer</h2><p class="small muted" style="margin:6px 0 10px">Rangés dans « Autres ». Choisis la catégorie et à qui c'est : les achats chez le même commerçant suivront.</p>
+    <div class="rows small">${todo.map(e=>`<div style="display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:8px 0;border-top:1px solid var(--line,rgba(127,127,127,.15))"><span>${e.date.slice(8,10)}/${e.date.slice(5,7)} <b>${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))}</b> <span class="muted">· ${esc(accName0(e.account))}</span></span><span class="amt">${eur(+e.amount)}</span>
+      <span style="display:flex;gap:6px;grid-column:1/-1"><select class="accsel" style="width:auto;margin:0" data-ecat="${e.id}" aria-label="Catégorie">${CATS.map(c=>`<option ${c===e.cat?"selected":""}>${c}</option>`).join("")}</select>${payerSel(e)}</span></div>`).join("")}</div></div>`:""}
+  ${rules.length?`<div class="card"><h2>Ce que l'appli a appris</h2><div class="rows small" style="margin-top:8px">${rules.map(([k,v])=>`<div class="row"><span>${esc(k.replace(/^carte\s+/,""))} → <b>${v==="commun"?"Commun":PAYERS[v]}</b></span><button class="btn small ghost" data-prdel="${esc(k)}">Oublier</button></div>`).join("")}</div></div>`:""}`}
+const accName0=id=>(S.accounts.find(a=>a.id===id)||{}).name||"";
 function vPlan(){
   if(S.month<CUR)return `<div class="empty">Le plan de virements concerne le mois en cours et les suivants. Reviens à ${mLabel(CUR).toLowerCase()} avec la flèche ›.</div>`;
   const ahead=S.month===CUR&&now.getDate()>=20, tk=ahead?shiftM(CUR,1):S.month;
@@ -948,7 +965,7 @@ function alerts(md){
 
 /* ---------- rendu ---------- */
 const main=document.getElementById("main");
-function syncNav(){const more=["fixes","comptes","historique","import","banques","credits","reglages"].includes(S.view);
+function syncNav(){const more=["verif","fixes","comptes","historique","import","banques","credits","reglages"].includes(S.view);
   document.querySelectorAll(".bnav button").forEach(b=>b.setAttribute("aria-current",(b.dataset.b===S.view||(b.dataset.b==="more"&&more))?"page":"false"));
   document.getElementById("sheet").hidden=!S.more;document.querySelectorAll(".sheet button").forEach(b=>b.setAttribute("aria-current",b.dataset.b===S.view?"page":"false"))}
 document.addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.dk){S.openDet=S.openDet||new Set();d.open?S.openDet.add(d.dataset.dk):S.openDet.delete(d.dataset.dk);return}if(d.dataset&&d.dataset.og){S.openGoal=d.open?d.dataset.og:(S.openGoal===d.dataset.og?null:S.openGoal);return}if(d.classList&&d.classList.contains("rowctl")){if(d.open)S.openCtl=d.dataset.ctl;else if(S.openCtl===d.dataset.ctl)S.openCtl=null}},true);
@@ -956,10 +973,11 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-b]");if(b)
   S.view=b.dataset.b;S.more=false;try{sessionStorage.setItem("bf.view",S.view)}catch(_){}render();window.scrollTo(0,0);return}
   if(S.more&&e.target.id==="sheet"){S.more=false;syncNav()}});
 function render(){
+  planCache.clear();
   syncNav();
   document.getElementById("monthLbl").textContent=mLabel(S.month);
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===S.view));
-  const f={apercu:vApercu,plan:vPlan,analyse:vAnalyse,prev:vPrev,import:vImport,banques:vBanques,fixes:vFixes,depenses:vDepenses,comptes:vComptes,historique:vHisto,credits:vCredits,reglages:vReglages}[S.view]||vApercu;
+  const f={verif:vVerif,apercu:vApercu,plan:vPlan,analyse:vAnalyse,prev:vPrev,import:vImport,banques:vBanques,fixes:vFixes,depenses:vDepenses,comptes:vComptes,historique:vHisto,credits:vCredits,reglages:vReglages}[S.view]||vApercu;
   main.innerHTML=`<section class="view">${firstRun()}${f()}</section>`;
   if(S.view==="historique")drawChart();
   if(S.view==="analyse")updGoalMax();
@@ -1002,7 +1020,9 @@ function vApercu(){
   <div class="card"><div class="head"><h2>Analyse</h2>${al.length?`<span class="pill ${al.some(a=>a[0]==="bad")?"bad":"warn"}">${al.length} point${al.length>1?"s":""} d'attention</span>`:`<span class="pill good">Rien à signaler</span>`}</div>
     <div class="alerts" style="margin-top:12px">
       ${S.month===CUR?amexAlert():""}
-      ${al.map(([t,h,c])=>c?detAlert("bud:"+c,t,h,opRows(expOps(md.exp.filter(e=>!e.internal&&e.cat===c)))):`<div class="alert" style="--ac:var(--${t})"><span>${h}</span></div>`).join("")}
+      ${(()=>{const rk=(t,h)=>t==="bad"||/<b>Accord /.test(h)?0:t==="warn"||/data-incset/.test(h)?1:2,srt=al.map((x,i)=>[x,i]).sort((x,y)=>rk(x[0][0],x[0][1])-rk(y[0][0],y[0][1])||x[1]-y[1]).map(x=>x[0]);
+        const show=srt.slice(0,Math.max(3,srt.filter(y=>rk(y[0],y[1])===0).length)),more=srt.length-show.length;
+        return show.map(([t,h,c])=>alertHtml(md,t,h,c)).join("")+(more>0?`<button class="btn small" data-b="verif" style="justify-self:start">Voir les ${more} autre${more>1?"s":""} point${more>1?"s":""} à vérifier ›</button>`:"")})()}
       ${detAlert("sub",'accent',`<b>Abonnements</b> : ${eur(sub)} par mois, soit ${eur(sub*12,0)} par an.`,opRows(itemOps(md,i=>i.cat==="Abonnements"),"/mois"))}
       ${detAlert("debt",'accent',`<b>Crédits et paiements fractionnés</b> : ${eur(debt)} ce mois-ci, ${Math.round(debt/((md.rev.q+md.rev.j)||1)*100)} % des revenus du foyer.`,opRows(itemOps(md,i=>i.cat==="Crédits & dettes")))}
     </div>
@@ -1118,7 +1138,7 @@ function cardOps(a){const A=e=>+e.amount||0;
   const near=(e,o)=>Math.abs(A(e)-o.amount)<0.01&&Math.abs(new Date(e.date)-new Date(o.date))<=8*864e5;
   const pend=[...(a.encours||[]),...Object.values(a.encoursBy||{}).flat()].filter((o,i,arr)=>arr.findIndex(x=>x.date===o.date&&x.amount===o.amount&&x.label===o.label)===i);
   const ek=o=>(o.date+"|"+o.amount+"|"+norm(o.label||"").slice(0,24)).replace(/[.§~$#\[\]/]/g,"_"),ep=a.encPayer||{};
-  const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);const w=ep[ek(o)];if(w&&m.payer!==w&&!m.payerSet)carryPayer(m,w);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,key:ek(o),date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ep[ek(o)]||(ownerOf(a)==="commun"?"commun":ownerOf(a)),account:a.id,pending:true}});
+  const used=new Set(),enc=pend.filter(o=>{const m=L.find(e=>!used.has(e)&&near(e,o));if(m){used.add(m);const w=ep[ek(o)];if(w&&m.payer!==w&&!m.payerSet)carryPayer(m,w);return false}return true}).map((o,i)=>{const c=classify(a,o.date,o.label,"",o.amount);return{id:"enc"+i,key:ek(o),date:o.date,month:o.date.slice(0,7),label:o.label,amount:o.amount,cat:c.cat||"Autres",payer:ep[ek(o)]||payRules()[mKey(o.label)]||(c.cat==="Courses"?"commun":ownerOf(a)==="commun"?"commun":ownerOf(a)),account:a.id,pending:true}});
   const all=L.concat(enc);
   for(const[dm,D]of Object.entries(a.debits||{})){const pm=shiftM(dm,-1),got=all.filter(e=>e.date.slice(0,7)===pm).reduce((t,e)=>t+A(e),0);
     if(D-got>=5)all.push({id:"gap"+pm,date:pm+"-28",month:pm,label:"Achats sans détail (d'après le prélèvement de la carte)",amount:Math.round((D-got)*100)/100,cat:"Sans détail",payer:ownerOf(a)==="commun"?"commun":ownerOf(a),account:a.id,nodetail:true})}
@@ -1350,7 +1370,8 @@ function classify(acc,date,label,extra,amount){
   const L=S._learn||(S._learn=learnedCats());
   const cat=rec?rec.cat:L[mKey(label)]||guessCat(label);
   const own=acc?ownerOf(acc):"quentin";
-  const payer=own==="commun"?"commun":own==="juliette"?"juliette":cat==="Courses"?"commun":"quentin";
+  let payer=own==="commun"?"commun":own==="juliette"?"juliette":cat==="Courses"?"commun":"quentin";
+  {const pr=payRules()[mKey(label)];if(pr&&(own==="commun"||!PRIV()||own===S.me))payer=pr}
   const clean=label.replace(/^CARTE \d\d\/\d\d\/\d\d\s+/,"").replace(/\s+CB\*\d+$/,"").replace(/^(Prlv|Virement)\s+/,"").trim();
   return{date,label:clean,amount,cat,payer,rec:rec?rec.name:null,recId:rec?rec.id:null,internal,bnpl,dup:false,keep:!rec&&!internal&&!bnpl};
 }
@@ -1562,6 +1583,7 @@ main.addEventListener("click",async e=>{
   if(t.dataset.recamt){const[rid,v]=t.dataset.recamt.split("|");const r=S.recurring.find(x=>x.id===rid);if(!r||!(+v>0))return;const am={...(r.amounts||{})};Object.keys(am).filter(k=>k>=CUR).forEach(k=>delete am[k]);
     await write(()=>S.db.doc("recurring/"+rid).update({amount:+v,amounts:am}),`${r.name} : ${eur(+v)} à partir de ce mois`);return}
   if(t.dataset.notdaily){const a=S.accounts.find(x=>x.id===t.dataset.notdaily);await write(()=>S.db.doc("accounts/"+a.id).update({notDaily:true}),`${a.name} : plus compté comme compte du quotidien`);return}
+  if(t.dataset.prdel){const k=t.dataset.prdel;await write(()=>S.db.doc(mineDoc()).update({payerRules:{[k]:null}}),"Règle oubliée");return}
   if(t.dataset.envmove){const[id,acc,m]=t.dataset.envmove.split("|");const r=S.recurring.find(x=>x.id===id);const a=S.accounts.find(x=>x.id===acc);
     await write(()=>S.db.doc("recurring/"+id).update({accFrom:{[m]:acc}}),`${r.cat||r.name} : ${a.name} à partir de ${mLabel(m).toLowerCase()}`);return}
   if(t.dataset.envundo){const r=S.recurring.find(x=>x.id===t.dataset.envundo);const af={};Object.keys(r.accFrom||{}).filter(m=>m>CUR).forEach(m=>af[m]=null);
@@ -1639,8 +1661,14 @@ main.addEventListener("change",async e=>{
   if(t.dataset.ga!=null){const g=S.import.groups[+t.dataset.ga];g.acc=t.value;const a=S.accounts.find(x=>x.id===g.acc);
     g.ops=g.ops.map(o=>{const c=classify(a,o.date,o.label,"",o.amount);return{...c,label:o.label,dup:o.dup,keep:o.dup?false:c.keep}});render();return}
   if(t.id==="iReview"){S.reviewImport=t.checked;try{localStorage.setItem("bf.review",t.checked?"1":"")}catch(_){}return}
-  if(t.dataset.epay){const e=S.expenses.find(x=>x.id===t.dataset.epay);if(!e)return;const w=t.value;
-    await write(()=>S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true}),`${w==="commun"?"Commun":"À "+PAYERS[w]} : ${esc(merchant(e.label)||e.label)}`);return}
+  if(t.dataset.epay){const e=S.expenses.find(x=>x.id===t.dataset.epay);if(!e)return;const w=t.value,k=mKey(e.label),acc=S.accounts.find(a=>a.id===e.account);
+    // même commerçant, même compte côté : on applique et on retient (sauf les achats choisis un par un)
+    const same=k?S.expenses.filter(x=>x.id!==e.id&&!x.payerSet&&!x.internal&&x.payer!==w&&mKey(x.label)===k&&x.account&&(x.account===e.account||sameSide(x.account,e.account))&&x.date>=shiftM(CUR,-2)):[];
+    const nm=esc(merchant(e.label)||e.label);
+    await write(async()=>{await S.db.doc("expenses/"+e.id).update({payer:w,payerAuto:false,payerSet:true});
+      for(const x of same)await S.db.doc("expenses/"+x.id).update({payer:w,payerAuto:true});
+      if(k&&(!acc||ownerOf(acc)==="commun"||ownerOf(acc)===S.me||!PRIV()))await S.db.doc(mineDoc()).update({payerRules:{[k]:w}})},
+      `${w==="commun"?"Commun":"À "+PAYERS[w]} : ${nm}${same.length?` et ${same.length} autre${same.length>1?"s":""} achat${same.length>1?"s":""} ${nm}`:""}. Les prochains suivront.`);return}
   if(t.dataset.encpay){const[aid,key]=t.dataset.encpay.split("§");const w=t.value;
     await write(()=>S.db.doc("accounts/"+aid).update({encPayer:{[key]:w}}),`${w==="commun"?"Commun":"À "+PAYERS[w]} (achat en attente)`);return}
   if(t.dataset.ecat){const e=S.expenses.find(x=>x.id===t.dataset.ecat);if(!e)return;const k=mKey(e.label),c=t.value;
@@ -1842,6 +1870,8 @@ function bankAlerts(){if(!S.bank.links.length)return[];const out=[];const by={};
 /* ---------- PayPal : paiements en 4 fois retrouvés dans le compte PayPal, ajoutés au Prévisionnel ---------- */
 const isPP=l=>/paypal/i.test(l&&l.aspsp_name||"");
 const mineDoc=()=>PRIV()?"settings/me~"+S.me:"settings/main";
+// « à qui » appris par commerçant (Chronodrive → Commun) : gardé dans les réglages de chacun
+const payRules=()=>((PRIV()?S.mine:S.settings)||{}).payerRules||{};
 // échéances « PayPal Inc. » de même montant à environ un mois d'écart ; l'achat d'origine vaut 4 échéances, le même jour que la première
 function pp4xPlans(ops,today=new Date().toISOString().slice(0,10)){
   const isInst=o=>o.amount<0&&/paypal/i.test(o.label+" "+(o.extra||""));
@@ -1940,7 +1970,7 @@ async function bankFinish(pend,code,error){
   catch(e){S.bank.err=/code|invalid|expired|used/i.test(e.message)?"Ce retour de banque a déjà été utilisé ou a expiré : recommence la liaison (Relier une banque).":e.message}
   S.bank.busy="";render()}
 // la banque limite les lectures par jour : après un refus, la synchro automatique laisse cette liaison au repos 12 h
-const bkBusyKey=id=>"bf.bkRefus."+id,bkRested=l=>{let t=0;try{t=+localStorage.getItem(bkBusyKey(l.id))||0}catch(_){}return Date.now()-t>12*36e5};
+const bkBusyKey=id=>"bf.bkRefus."+id,bkRested=l=>{let t=0,a=0;try{t=+localStorage.getItem(bkBusyKey(l.id))||0;a=+localStorage.getItem("bf.bkAuto."+l.id)||0}catch(_){}return Date.now()-t>12*36e5&&Date.now()-a>6*36e5};
 async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=>l.account_id&&l.account_id!=="-"&&S.accounts.some(a=>a.id===l.account_id)&&(!auto||bkRested(l)));
   const pp=B.links.filter(l=>isPP(l)&&(!l.account_id||l.account_id==="-")&&(bkDays(l)==null||bkDays(l)>=0));if(!ready.length&&!pp.length)return;
   B.busy=auto?"Synchronisation automatique…":"Lecture des comptes…";B.err="";B.msg="";if(!auto){S.import=null;S.importDone=null}render();
@@ -1950,6 +1980,7 @@ async function bankSync(auto=false){const B=S.bank;const ready=B.links.filter(l=
     // et toujours depuis le début du mois (moins quelques jours) : chaque prélèvement du mois est revu, les doublons sont écartés
     const som=new Date(CUR+"-01T00:00:00");som.setDate(som.getDate()-5);
     const from=new Date(l.last_sync?Math.min(Date.now()-10*864e5,new Date(l.last_sync)-10*864e5,som.getTime()):Date.now()-90*864e5).toISOString().slice(0,10);
+    try{localStorage.setItem("bf.bkAuto."+l.id,String(Date.now()))}catch(_){}
     try{const acc=S.accounts.find(a=>a.id===l.account_id);const r=await bankCall("sync",{id:l.id,from,pending:!!(acc&&acc.deferredCard)});
       const ops=r.ops||[];if(acc&&acc.deferredCard){let old=[];
         // première fois : on remonte 4 mois pour retrouver les prélèvements de la carte (moyenne, mois sans détail)
