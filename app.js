@@ -1204,7 +1204,11 @@ function cardOps(a){const A=e=>+e.amount||0;
   // même achat vu par deux liaisons (carte et compte) : dates à un ou deux jours près (date d'achat / date de valeur), même montant, même début de libellé
   const raw=[...(a.encours||[]).map(o=>({...o,src:"_"})),...Object.entries(a.encoursBy||{}).flatMap(([id,l])=>(l||[]).map(o=>({...o,src:id})))],pend=[];
   const dd=(x,y)=>Math.abs(new Date(String(x).slice(0,10))-new Date(String(y).slice(0,10)))/864e5;
-  for(const o0 of raw){const o={...o0,date:String(o0.date).slice(0,10),amount:+o0.amount};
+  // le prélèvement mensuel de la carte peut arriver « en attente » sous un libellé inconnu : ce n'est pas un achat
+  const monthSum=m=>L.filter(e=>String(e.date).slice(0,7)===m).reduce((t,e)=>t+A(e),0)+raw.filter(x=>String(x.date).slice(0,7)===m).reduce((t,x)=>t+(+x.amount||0),0);
+  const isDebit=o=>{if(DEBIT_RE.test(norm(o.label||"")))return true;const v=+o.amount||0;if(v<300)return false;const m=String(o.date).slice(0,7);
+    return [shiftM(m,-1),m].some(pm=>{const t=monthSum(pm)-(pm===m?v:0);return t>0&&Math.abs(v-t)/t<0.12})||(a.debits&&Object.values(a.debits).some(d=>Math.abs(v-d)<1))};
+  for(const o0 of raw){if(isDebit(o0))continue;const o={...o0,date:String(o0.date).slice(0,10),amount:+o0.amount};
     const same=pend.find(x=>!x.srcs.includes(o.src)&&dd(x.date,o.date)<=3&&Math.abs(x.amount-o.amount)<0.005&&lk(x.orig)===lk(o));
     if(same){same.srcs.push(o.src);same.keys.push(ek0(o0));continue}
     pend.push({...o,orig:o0,srcs:[o.src],keys:[ek0(o0)],label:String(o.label||"").split("\\")[0].trim()||o.label})}
