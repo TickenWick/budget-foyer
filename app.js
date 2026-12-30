@@ -454,7 +454,7 @@ function vEnv(){const k=CUR,envs=S.recurring.filter(r=>r.active&&r.budget&&amtFo
 // total d'un mois de carte, et qui doit quoi : à moi, commun (partagé), à l'autre (elle/il me rembourse)
 // une liste ouverte reste ouverte quand l'écran se redessine (après chaque choix) ; « À toi » du mois en cours est ouverte la première fois
 function openOnce(key){S.openDet=S.openDet||new Set();S.dkInit=S.dkInit||new Set();if(!S.dkInit.has(key)){S.dkInit.add(key);S.openDet.add(key)}}
-function splitBox(l,k,st,sq){if(!l.length)return "";
+function splitBox(l,k,st,sq,acc){if(!l.length)return "";
   // mois déjà prélevé : c'est payé, plus rien à attribuer, juste le total
   if(st==="déjà prélevé"){const T=l.reduce((t,e)=>t+(+e.amount||0),0);return `<div class="row small" style="margin:0 0 10px;padding:10px 14px;border-radius:16px;background:var(--soft,rgba(127,127,127,.08))"><span><b>Achats de ${MN[+k.slice(5)-1].toLowerCase()}</b> <span class="muted">· prélevés en ${MN[+shiftM(k,1).slice(5)-1].toLowerCase()}</span></span><span class="amt"><b>${eur(T)}</b></span></div>${(()=>{const fx=l.filter(e=>!e.nodetail);if(!fx.length)return "";
     // une erreur d'attribution sur un mois déjà payé se corrige encore ici
@@ -468,6 +468,16 @@ function splitBox(l,k,st,sq){if(!l.length)return "";
     ${owe>=1?`<details class="pdet" ${dk("cb:"+k+":owe")} style="margin-top:6px"><summary class="small">→ <b>${esc(on)} te doit ${eur(owe)}</b>${g.commun.length?` (ses achats + sa part des communs)`:""} <span style="color:var(--accent)">· voir le détail</span></summary>
       <div class="rows small" style="margin:6px 0">${[...g.autre.map(e=>[e,A(e),"à elle"]),...g.commun.map(e=>[e,A(e)*shO,`moitié de ${eur(A(e))}`])].sort((x,y)=>x[0].date<y[0].date?-1:1).map(([e,v,why])=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${e.date.slice(8,10)}/${e.date.slice(5,7)} ${esc((merchant(e.label)||e.label).replace(/^carte\s+/i,""))} <span class="muted">· ${why}</span></span><span style="display:flex;gap:6px;align-items:center;white-space:nowrap;flex:none">${payerSel(e,e.pending?`data-encpay="${esc(e.account+"§"+e.key)}"`:"")}<span class="amt">${eur(v)}</span></span></div>`).join("")}
       <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line,rgba(127,127,127,.15));padding-top:4px"><b>Total</b><b class="amt">${eur(owe)}</b></div></div></details>
+      ${(()=>{if(!acc)return "";const bal=acc.balance!=null?+acc.balance:null,dm=MN[+shiftM(k,1).slice(5)-1].toLowerCase(),need=bal==null?T:Math.max(0,T-bal),me2=Math.max(0,need-owe);
+        // combien mettre sur le compte avant le prélèvement : le total, moins ce qui y est déjà, partagé entre Juliette et toi
+        return `<div class="rows small" style="margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--soft,rgba(127,127,127,.08))">
+          <div style="font-weight:700;margin-bottom:2px">Pour le prélèvement de ${dm}</div>
+          <div class="row"><span class="muted">Total des achats</span><span class="amt">${eur(T)}</span></div>
+          ${bal!=null?`<div class="row"><span class="muted">Déjà sur le compte</span><span class="amt">${eur(bal)}</span></div>`:""}
+          <div class="row"><b>À mettre sur le compte</b><b class="amt">${eur(need)}</b></div>
+          <div class="row"><span class="muted">· versé par ${esc(on)}</span><span class="amt">${eur(Math.min(owe,need))}</span></div>
+          <div class="row"><span class="muted">· à virer par toi</span><span class="amt">${eur(me2)}</span></div>
+          ${k===CUR?`<div class="muted" style="margin-top:2px">Montant à ce jour : les achats jusqu'à la fin du mois s'y ajoutent.</div>`:""}</div>`})()}
       <div class="small" style="margin-top:4px">Demande-le avant le prélèvement.
       <button class="btn small" style="margin-top:6px" data-copyowe="${(window.BF_owe=window.BF_owe||{},BF_owe[k]=oweText(on,k,g,shO,owe),k)}">Copier le détail pour ${esc(on)}</button></div>`:""}</div>`}
 // détail à envoyer à l'autre (Messages…) : ses achats sur la carte et sa part des achats communs
@@ -498,7 +508,7 @@ function vCarte(){const cards=S.accounts.filter(a=>a.deferredCard&&(!PRIV()||own
     tips.push(`Tout ce que tu paies avec cette carte en ${nm} sort de ton compte en ${nx}. Avant un achat, demande-toi si tu le paierais avec ta carte immédiate.`);
     return `<div class="card"><h2>Carte ${esc(a.name.replace(/^.*carte\s*/i,"").replace(/\s*\(.*\)/,""))} : tes achats</h2>
     <p class="small muted" style="margin:6px 0 10px">Débit différé : les achats de ${nm} seront prélevés en ${nx}.</p>
-    ${[[shiftM(CUR,-1),cardPending(a).prev>=1?"à prélever":"déjà prélevé"],[CUR,"en cours"]].map(([k,st])=>splitBox(inM(k),k,st,sq)).join("")}
+    ${[[shiftM(CUR,-1),cardPending(a).prev>=1?"à prélever":"déjà prélevé"],[CUR,"en cours"]].map(([k,st])=>splitBox(inM(k),k,st,sq,a)).join("")}
     <div class="kpis" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div><div class="small muted">${MN[+CUR.slice(5)-1]} jusqu'ici</div><b class="amt">${eur(sum(cur),0)}</b>${proj>sum(cur)+5?`<div class="small muted">vers ${eur(proj,0)} fin du mois</div>`:""}</div>
       <div><div class="small muted">Moyenne par mois</div><b class="amt">${eur(avg,0)}</b>${past.length?`<div class="small muted">sur ${past.length} mois</div>`:""}</div></div>
