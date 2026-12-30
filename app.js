@@ -66,12 +66,20 @@ function monthData(k){
   const sq=S.settings.splitQ??.5;
   const fix={c:0,j:0,q:0};items.forEach(i=>{fix.c+=i.c;fix.j+=i.j;fix.q+=i.q});
   const bc=(snap&&snap.items&&isPast)?new Set():budgetCats(k);
-  const exp=S.expenses.filter(e=>e.month===k&&!e.internal&&!bc.has(e.cat));
+  // mois de paie : à partir du 20, les achats comptent déjà pour le mois suivant (celui que la paie finance)
+  const inK=k===baseM()&&k!==CUR?e=>e.month===k||(e.month===CUR&&String(e.date)>=CUR+"-20"):e=>e.month===k;
+  // carte à débit différé : ses achats comptent le mois où ils sont prélevés (achats de décembre → janvier),
+  // y compris ceux encore en attente ; le mois où le différé s'arrête, on paie donc les deux mois
+  const dfr=S.accounts.filter(a=>a.deferredCard),isDef=(a,m)=>!a.deferredUntil||m<a.deferredUntil;
+  const cardE=k>=shiftM(CUR,-1)?dfr.flatMap(a=>{let l=[];try{l=cardOps(a)}catch(_){}return l.filter(e=>isDef(a,String(e.date).slice(0,7))?shiftM(String(e.date).slice(0,7),1)===k:inK(e))}):[];
+  const onDef=e=>{const a=dfr.find(x=>x.id===e.account);return a&&k>=shiftM(CUR,-1)};
+  const exp=S.expenses.filter(e=>!onDef(e)&&inK(e)).concat(cardE).filter(e=>!e.internal&&!bc.has(e.cat));
   const v={c:0,j:0,q:0};exp.forEach(e=>{v[e.payer==="commun"?"c":e.payer==="juliette"?"j":"q"]+=+e.amount||0});
   const live=!(snap&&snap.items&&isPast);
   const shQ=live?shareFor(k,"q",fix.c):fix.c*sq, shJ=live?shareFor(k,"j",fix.c):fix.c*(1-sq);
   const partQ=fix.q+shQ+v.q+v.c*sq, partJ=fix.j+shJ+v.j+v.c*(1-sq);
-  return{k,items,rev:{q:+rev.q||0,j:+rev.j||0},fix,v,exp,shQ,shJ,partQ,partJ,resteQ:(+rev.q||0)-partQ,resteJ:(+rev.j||0)-partJ,
+  const cardSh={q:0,j:0,m:shiftM(k,-1)};cardE.filter(e=>!e.internal&&!bc.has(e.cat)&&isDef(dfr.find(a=>a.id===e.account)||{},String(e.date).slice(0,7))).forEach(e=>{const x=+e.amount||0;if(e.payer==="commun"){cardSh.q+=x*sq;cardSh.j+=x*(1-sq)}else cardSh[e.payer==="juliette"?"j":"q"]+=x});
+  return{k,items,rev:{q:+rev.q||0,j:+rev.j||0},fix,v,exp,cardSh,shQ,shJ,partQ,partJ,resteQ:(+rev.q||0)-partQ,resteJ:(+rev.j||0)-partJ,
     source:snap&&snap.items&&isPast?"snapshot":"live"};
 }
 function byCat(md){const m={};md.items.forEach(i=>{const t=i.c+i.j+i.q;if(t)m[i.cat]=(m[i.cat]||0)+t});
@@ -1032,7 +1040,7 @@ function render(){
   if(S.view==="historique")drawChart();
   if(S.view==="analyse")updGoalMax();
 }
-function personCard(p,name,rev,part,reste,fixP,comm,varP,color){
+function personCard(p,name,rev,part,reste,fixP,comm,varP,color,cs){
   const pct=rev?Math.max(0,Math.min(100,part/rev*100)):0;
   const state=reste<0?"bad":rev&&reste<rev*.1?"warn":"good";
   const word={bad:"Dans le rouge",warn:"Serré",good:"OK"}[state];
@@ -1045,6 +1053,7 @@ function personCard(p,name,rev,part,reste,fixP,comm,varP,color){
       <div class="row"><span class="muted">Part des charges communes</span><span class="amt">${comm?"−":""}${eur(comm)}</span></div>
       <div class="row"><span class="muted">Charges perso</span><span class="amt">${fixP?"−":""}${eur(fixP)}</span></div>
       <div class="row"><span class="muted">Dépenses courantes <span class="small">(hors prévisionnel)</span></span><span class="amt">${varP?"−":""}${eur(varP)}</span></div>
+      ${cs&&cs[p]>=1?`<div class="row small muted" style="padding-left:12px"><span>dont carte différée (achats de ${MN[+cs.m.slice(5)-1].toLowerCase()}, prélevés ce mois-ci)</span><span class="amt">${eur(cs[p])}</span></div>`:""}
     </div></div>`}
 function vApercu(){
   const md=monthData(S.month), sq=S.settings.splitQ??.5;
@@ -1064,8 +1073,8 @@ function vApercu(){
     <div class="kpi"><span class="label">Solde des comptes</span><span class="v">${balances.length?eur(sumBal,0):"—"}</span><span class="small muted">${balances.length}/${S.accounts.length} comptes renseignés${pendT>=1?` · achats carte différée déjà déduits (${eur(pendT,0)})`:""}</span></div>
   </div>
   <div class="people">
-    ${seeW("q")?personCard("q","Quentin",md.rev.q,md.partQ,md.resteQ,md.fix.q,md.shQ+md.v.c*sq,md.v.q,"var(--q)"):""}
-    ${seeW("j")?personCard("j","Juliette",md.rev.j,md.partJ,md.resteJ,md.fix.j,md.shJ+md.v.c*(1-sq),md.v.j,"var(--j)"):""}
+    ${seeW("q")?personCard("q","Quentin",md.rev.q,md.partQ,md.resteQ,md.fix.q,md.shQ+md.v.c*sq,md.v.q,"var(--q)",md.cardSh):""}
+    ${seeW("j")?personCard("j","Juliette",md.rev.j,md.partJ,md.resteJ,md.fix.j,md.shJ+md.v.c*(1-sq),md.v.j,"var(--j)",md.cardSh):""}
   </div>
   <div class="card"><div class="head"><h2>Analyse</h2>${al.length?`<span class="pill ${al.some(a=>a[0]==="bad")?"bad":"warn"}">${al.length} point${al.length>1?"s":""} d'attention</span>`:`<span class="pill good">Rien à signaler</span>`}</div>
     <div class="alerts" style="margin-top:12px">
