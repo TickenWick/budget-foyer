@@ -858,11 +858,12 @@ function freqInfo(r){const e=everyOf(r);if(e<=1)return "";const n=nextDue(r),lbl
   return `<span class="pill c">${lbl}${n?` · prochain ${SH[+n.slice(5)-1]} ${n.slice(2,4)}`:""} · ≈ ${eur((+r.amount||0)/e)}/mois</span>`}
 function freqSel(r){const e=everyOf(r);const opts=FREQS.some(f=>f[0]===e)?FREQS:[...FREQS,[e,`Tous les ${e} mois`]];
   return `<div class="durbox"><select class="accsel" data-freq="${r.id}" aria-label="Fréquence de ${esc(r.name)}">${opts.map(([v,l])=>`<option value="${v}" ${v===e?"selected":""}>${l}</option>`).join("")}</select>${e>1?`<label class="small muted durfrom">prochain paiement <input type="month" data-anchor="${r.id}" value="${nextDue(r)||anchorOf(r)}"></label>`:""}</div>`}
-function durInfo(r){if(!r.installments&&r.until){const left=monthsBetween(baseM(),r.until)+1,fin=`${SH[+r.until.slice(5)-1]} ${r.until.slice(2,4)}`;
+// m : mois affiché (colonne choisie dans le Prévisionnel), sinon le mois en cours
+function durInfo(r,m){const M=m||CUR;if(!r.installments&&r.until){const left=monthsBetween(m||baseM(),r.until)+1,fin=`${SH[+r.until.slice(5)-1]} ${r.until.slice(2,4)}`;
     return left<1?`<span class="pill">terminé en ${fin}</span>`:`<span class="pill q">reste ${left}× · fin ${fin}</span>`}
-  if(!r.installments||!r.from)return "";const n=+r.installments,end=shiftM(r.from,n-1),i=monthsBetween(r.from,CUR)+1;
+  if(!r.installments||!r.from)return "";const n=+r.installments,end=shiftM(r.from,n-1),i=monthsBetween(r.from,M)+1;
   const fin=`${SH[+end.slice(5)-1]} ${end.slice(2,4)}`;
-  return CUR>end?`<span class="pill">terminé en ${fin}</span>`:i<1?`<span class="pill q">${n}× · début ${SH[+r.from.slice(5)-1]} ${r.from.slice(2,4)}</span>`:`<span class="pill q">échéance ${i}/${n} · fin ${fin}</span>`}
+  return M>end?`<span class="pill">terminé en ${fin}</span>`:i<1?`<span class="pill q">${n}× · début ${SH[+r.from.slice(5)-1]} ${r.from.slice(2,4)}</span>`:`<span class="pill q">échéance ${i}/${n} · fin ${fin}</span>`}
 function durOptions(cur){const bm=baseM(),bl=`${SH[+bm.slice(5)-1]}`;
   const tot=DURS.filter(d=>d).map(d=>`<option value="t:${d}" ${cur==="t:"+d?"selected":""}>${d} fois au total</option>`).join("");
   const curN=cur.startsWith("r:")?+cur.slice(2):null;const rs=curN&&!REST.includes(curN)&&curN>0?[...REST,curN].sort((a,b)=>a-b):REST;
@@ -914,7 +915,7 @@ function vPrevAll(){
   const cells=f=>ks.map((k,i)=>`<td class="amt ${col(i)}">${f(k)}</td>`).join("");
   const inp=(r,k)=>{const v=amtFor(r,k);return `<input class="inl" data-pa="${r.id}|${k}" type="number" step="0.01" inputmode="decimal" value="${v?Math.round(v*100)/100:""}" placeholder="—" aria-label="${esc(r.name)} ${mLabel(k)}">`};
   const sec=(t,c)=>`<tr class="sec"><td colspan="6" style="padding-top:16px"><span class="pill ${c}" style="font-size:13px">${t}</span></td></tr>`;
-  const lines=list=>list.map(r=>`<tr class="${r.payer==="juliette"?"jrow":""} ${outCls(r,ks)}"><td>${esc(r.name)} ${durInfo(r)} ${freqInfo(r)}<div class="small muted">${esc(r.cat)}</div>${rowCtl(r)}</td>${cells(k=>inp(r,k))}<td></td></tr>`).join("");
+  const lines=list=>list.map(r=>`<tr class="${r.payer==="juliette"?"jrow":""} ${outCls(r,ks)}"><td>${esc(r.name)} ${durInfo(r,ks[pc])} ${freqInfo(r)}<div class="small muted">${esc(r.cat)}</div>${rowCtl(r)}</td>${cells(k=>inp(r,k))}<td></td></tr>`).join("");
   const C=by("commun"),J=by("juliette"),Q=by("quentin");
   const pay=(W,name)=>{const ds=ks.map(k=>dues(k,W));const accIds=[...new Set(ds.flatMap(d=>d.rows.map(r=>r.a.id)))];
     const nm=id=>{const a=S.accounts.find(x=>x.id===id)||ds.flatMap(d=>d.rows).find(r=>r.a.id===id).a;const own=ownerOf(a);return own!=="commun"&&own!==(W==="q"?"quentin":"juliette")?`${esc(a.name)} <span class="small muted">(sa part des achats communs)</span>`:esc(a.name)};
@@ -968,7 +969,7 @@ function vPrev(){
     <thead><tr><th>Ligne</th>${ks.map((k,i)=>`<th class="r ${col(i)}">${MN[+k.slice(5)-1]}<div style="text-transform:none;letter-spacing:0;font-weight:400">paie de ${prevM(k)}</div></th>`).join("")}<th></th></tr></thead>
     <tbody>
       ${isC?"":`<tr><td><b>Charges communes</b><div class="small muted">part réelle, ${Math.round((W==="q"?(S.settings.splitQ??.5):1-(S.settings.splitQ??.5))*100)} % des charges communes</div></td>${ks.map((k,i)=>`<td class="amt ${col(i)}"><b>${eur(contrib(k))}</b>${entered(k)?`<div class="small muted">prévu : ${eur(contribFor(k,W),0)}</div>`:""}</td>`).join("")}<td></td></tr>`}
-      ${rows.map(r=>`<tr class="${r.payer==="juliette"?"jrow":""} ${outCls(r,ks)}"><td><input data-pn="${r.id}" value="${esc(r.name)}" aria-label="Nom de la ligne" style="min-width:140px;width:100%;padding:5px 8px"><div class="small muted">${esc(r.cat)} ${durInfo(r)} ${freqInfo(r)}</div>${rowCtl(r)}</td>${ks.map((k,i)=>`<td class="amt ${col(i)}">${cell(r,k)}</td>`).join("")}<td>${delBtn(`data-del="${r.id}"`,"d:"+r.id,"Supprimer "+r.name)}</td></tr>`).join("")}
+      ${rows.map(r=>`<tr class="${r.payer==="juliette"?"jrow":""} ${outCls(r,ks)}"><td><input data-pn="${r.id}" value="${esc(r.name)}" aria-label="Nom de la ligne" style="min-width:140px;width:100%;padding:5px 8px"><div class="small muted">${esc(r.cat)} ${durInfo(r,ks[pc])} ${freqInfo(r)}</div>${rowCtl(r)}</td>${ks.map((k,i)=>`<td class="amt ${col(i)}">${cell(r,k)}</td>`).join("")}<td>${delBtn(`data-del="${r.id}"`,"d:"+r.id,"Supprimer "+r.name)}</td></tr>`).join("")}
       ${isC?(()=>{const sq=S.settings.splitQ??.5;
         const partJ=k=>perso(k)*(1-sq), partQ=k=>perso(k)*sq;
         return `<tr><td><b>Total charges communes</b></td>${ks.map((k,i)=>`<td class="amt ${col(i)}"><b>${eur(perso(k))}</b></td>`).join("")}<td></td></tr>
